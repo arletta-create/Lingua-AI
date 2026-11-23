@@ -7,7 +7,9 @@ from pathlib import Path
 from services.translator import (
     translate_text,
     correct_text,
-    SUPPORTED_LANGUAGES
+    naturalize_text,
+    SUPPORTED_LANGUAGES,
+    SUPPORTED_STYLES
 )
 
 
@@ -66,7 +68,7 @@ st.markdown("""
     <h1>🌍 Lingua AI</h1>
     <p>
         Twój osobisty asystent językowy AI.
-        Tłumacz teksty i poprawiaj swoje umiejętności językowe.
+        Tłumacz, poprawiaj i udoskonalaj teksty w językach obcych.
     </p>
 </div>
 """, unsafe_allow_html=True)
@@ -77,21 +79,25 @@ st.subheader("Wybierz funkcję")
 
 mode = st.radio(
     "Co chcesz zrobić?",
-    options=["Tłumaczenie", "Korekta tekstu"],
+    options=[
+        "Tłumaczenie",
+        "Korekta tekstu",
+        "Naturalizacja tekstu"
+    ],
     horizontal=True
 )
 
 
 # Wybór języka
 selected_language = st.selectbox(
-    "Wybierz język docelowy",
+    "Wybierz język",
     options=list(SUPPORTED_LANGUAGES.keys())
 )
 
 target_language = SUPPORTED_LANGUAGES[selected_language]
 
 
-# Formularz
+# TŁUMACZENIE
 if mode == "Tłumaczenie":
 
     st.subheader("🌍 Tłumaczenie tekstu")
@@ -113,15 +119,11 @@ if mode == "Tłumaczenie":
     if submitted:
 
         if not source_text.strip():
-
             st.warning("Najpierw wpisz tekst do tłumaczenia.")
 
         else:
-
             try:
-
                 with st.spinner("Tłumaczę tekst..."):
-
                     translation = translate_text(
                         source_text,
                         target_language
@@ -141,20 +143,18 @@ if mode == "Tłumaczenie":
                 )
 
             except ValueError as error:
-
                 logger.warning("Błąd walidacji: %s", error)
                 st.error(str(error))
 
             except Exception:
-
                 logger.exception("Błąd podczas tłumaczenia.")
-
                 st.error(
                     "Wystąpił błąd podczas tłumaczenia. "
                     "Sprawdź konfigurację i połączenie z API."
                 )
 
 
+# KOREKTA TEKSTU
 elif mode == "Korekta tekstu":
 
     st.subheader("✍️ Korekta tekstu obcojęzycznego")
@@ -181,15 +181,11 @@ elif mode == "Korekta tekstu":
     if submitted:
 
         if not source_text.strip():
-
             st.warning("Najpierw wpisz tekst do korekty.")
 
         else:
-
             try:
-
                 with st.spinner("Sprawdzam tekst i analizuję błędy..."):
-
                     correction = correct_text(
                         source_text,
                         target_language
@@ -209,16 +205,86 @@ elif mode == "Korekta tekstu":
                 )
 
             except ValueError as error:
-
                 logger.warning("Błąd walidacji: %s", error)
                 st.error(str(error))
 
             except Exception:
-
                 logger.exception("Błąd podczas korekty tekstu.")
-
                 st.error(
                     "Wystąpił błąd podczas korekty. "
+                    "Sprawdź konfigurację i połączenie z API."
+                )
+
+
+# NATURALIZACJA TEKSTU
+elif mode == "Naturalizacja tekstu":
+
+    st.subheader("✨ Naturalizacja tekstu")
+
+    st.info(
+        "Przekształć tekst tak, aby brzmiał naturalnie "
+        "dla rodzimego użytkownika wybranego języka."
+    )
+
+    with st.form("naturalization_form"):
+
+        source_text = st.text_area(
+            f"Wpisz tekst w języku: {selected_language}",
+            height=200,
+            placeholder="Np. I would like to ask you if you have time to meet with me tomorrow."
+        )
+
+        selected_style = st.selectbox(
+            "Wybierz styl wypowiedzi",
+            options=SUPPORTED_STYLES,
+            index=1
+        )
+
+        submitted = st.form_submit_button(
+            "✨ Ulepsz mój tekst",
+            type="primary",
+            use_container_width=True
+        )
+
+    if submitted:
+
+        if not source_text.strip():
+            st.warning("Najpierw wpisz tekst do naturalizacji.")
+
+        else:
+            try:
+                with st.spinner("Ulepszam tekst..."):
+                    naturalized = naturalize_text(
+                        source_text,
+                        target_language,
+                        selected_style
+                    )
+
+                st.success("Naturalizacja tekstu gotowa!")
+
+                st.subheader(
+                    f"Naturalna wersja – {selected_language}"
+                )
+
+                st.caption(f"Wybrany styl: {selected_style}")
+
+                with st.container(border=True):
+                    st.write(naturalized)
+
+                st.text_area(
+                    "Tekst do skopiowania",
+                    value=naturalized,
+                    height=180
+                )
+
+            except ValueError as error:
+                logger.warning("Błąd walidacji: %s", error)
+                st.error(str(error))
+
+            except Exception:
+                logger.exception("Błąd podczas naturalizacji tekstu.")
+                st.error(
+                    "Wystąpił błąd podczas naturalizacji. "
                     "Sprawdź konfigurację i połączenie z API."
                 )
 
@@ -227,6 +293,7 @@ elif mode == "Korekta tekstu":
 st.divider()
 
 st.caption(
-    "Lingua AI | Wersja 3.0 | Tłumaczenie i korekta tekstów"
+    "Lingua AI | Wersja 4.0 | Tłumaczenie, korekta i naturalizacja"
 )
+
 
