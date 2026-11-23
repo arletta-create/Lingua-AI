@@ -6,10 +6,22 @@ from config import get_settings
 MODEL_NAME = "gpt-4o"
 
 
-def translate_text(text: str) -> str:
+SUPPORTED_LANGUAGES = {
+    "Angielski": "English",
+    "Niemiecki": "German",
+    "Hiszpański": "Spanish",
+    "Francuski": "French",
+    "Włoski": "Italian"
+}
+
+
+def translate_text(text: str, target_language: str = "English") -> str:
 
     if not text or not text.strip():
         raise ValueError("Tekst do tłumaczenia nie może być pusty.")
+
+    if target_language not in SUPPORTED_LANGUAGES.values():
+        raise ValueError("Wybrany język docelowy nie jest obsługiwany.")
 
     settings = get_settings()
 
@@ -24,11 +36,13 @@ def translate_text(text: str) -> str:
             {
                 "role": "system",
                 "content": (
-                    "Jesteś profesjonalnym tłumaczem "
-                    "języka polskiego na angielski. "
+                    "Jesteś profesjonalnym tłumaczem. "
+                    f"Tłumacz tekst z języka polskiego na {target_language}. "
                     "Tłumacz wiernie znaczenie, ale używaj "
-                    "naturalnego, współczesnego angielskiego. "
+                    "naturalnego, współczesnego języka. "
                     "Zachowuj ton i intencję oryginału. "
+                    "Uwzględniaj poprawną gramatykę, "
+                    "ortografię i naturalne zwroty. "
                     "Nie dodawaj komentarzy ani wyjaśnień. "
                     "Zwróć wyłącznie gotowe tłumaczenie."
                 )
@@ -43,6 +57,8 @@ def translate_text(text: str) -> str:
     result = response.choices[0].message.content
 
     if not result or not result.strip():
-        raise RuntimeError("Nie udało się wygenerować tłumaczenia.")
+        raise RuntimeError(
+            "Nie udało się wygenerować tłumaczenia."
+        )
 
     return result.strip()

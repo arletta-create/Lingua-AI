@@ -2,8 +2,12 @@
 import streamlit as st
 import logging
 
-from services.translator import translate_text
 from pathlib import Path
+from services.translator import (
+    translate_text,
+    SUPPORTED_LANGUAGES
+)
+
 
 # Konfiguracja logowania błędów
 LOG_DIR = Path("logs")
@@ -17,6 +21,7 @@ logging.basicConfig(
 )
 
 logger = logging.getLogger(__name__)
+
 
 # Konfiguracja strony
 st.set_page_config(
@@ -67,13 +72,14 @@ st.markdown("""
     <h1>🌍 Lingua AI</h1>
     <p>
         Twój osobisty asystent językowy AI.
-        Tłumacz wiadomości na naturalny angielski.
+        Tłumacz teksty z języka polskiego
+        na wybrany język obcy.
     </p>
 </div>
 """, unsafe_allow_html=True)
 
 
-# Formularz
+# Formularz tłumaczenia
 st.subheader("Co chcesz przetłumaczyć?")
 
 with st.form("translation_form"):
@@ -84,8 +90,14 @@ with st.form("translation_form"):
         placeholder="Np. Cześć! Jak minął Ci dzień?"
     )
 
+    selected_language = st.selectbox(
+        "Wybierz język docelowy",
+        options=list(SUPPORTED_LANGUAGES.keys()),
+        index=0
+    )
+
     submitted = st.form_submit_button(
-        "✨ Przetłumacz na angielski",
+        f"✨ Przetłumacz na język {selected_language.lower()}",
         type="primary",
         use_container_width=True
     )
@@ -100,16 +112,22 @@ if submitted:
 
     else:
 
+        target_language = SUPPORTED_LANGUAGES[selected_language]
+
         try:
 
             with st.spinner("Tłumaczę tekst..."):
 
-                translation = translate_text(source_text)
+                translation = translate_text(
+                    source_text,
+                    target_language
+                )
 
-            
             st.success("Tłumaczenie gotowe!")
 
-            st.subheader("🇬🇧 Tłumaczenie")
+            st.subheader(
+                f"🌍 Tłumaczenie – {selected_language}"
+            )
 
             with st.container(border=True):
                 st.write(translation)
@@ -118,16 +136,21 @@ if submitted:
                 "Tekst do skopiowania",
                 value=translation,
                 height=120
-)
+            )
 
-
-        
         except ValueError as error:
-            logger.warning("Błąd walidacji: %s", error)
+
+            logger.warning(
+                "Błąd walidacji: %s",
+                error
+            )
+
             st.error(str(error))
 
         except Exception:
-            logger.exception("Nieoczekiwany błąd podczas tłumaczenia."
+
+            logger.exception(
+                "Nieoczekiwany błąd podczas tłumaczenia."
             )
 
             st.error(
@@ -144,5 +167,5 @@ if submitted:
 st.divider()
 
 st.caption(
-    "Lingua AI | Wersja 1.0 | Polski → Angielski"
+    "Lingua AI | Wersja 2.0 | Polski → Wybrany język"
 )
