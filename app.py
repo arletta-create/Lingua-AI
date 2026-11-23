@@ -3,13 +3,15 @@ import streamlit as st
 import logging
 
 from pathlib import Path
+
 from services.translator import (
     translate_text,
+    correct_text,
     SUPPORTED_LANGUAGES
 )
 
 
-# Konfiguracja logowania błędów
+# Konfiguracja logowania
 LOG_DIR = Path("logs")
 LOG_DIR.mkdir(exist_ok=True)
 
@@ -54,14 +56,6 @@ st.markdown("""
     .hero p {
         color: #dbeafe;
     }
-
-    .result {
-        padding: 20px;
-        border-radius: 12px;
-        background: rgba(59, 130, 246, 0.08);
-        border: 1px solid #93c5fd;
-        font-size: 18px;
-    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -72,100 +66,167 @@ st.markdown("""
     <h1>🌍 Lingua AI</h1>
     <p>
         Twój osobisty asystent językowy AI.
-        Tłumacz teksty z języka polskiego
-        na wybrany język obcy.
+        Tłumacz teksty i poprawiaj swoje umiejętności językowe.
     </p>
 </div>
 """, unsafe_allow_html=True)
 
 
-# Formularz tłumaczenia
-st.subheader("Co chcesz przetłumaczyć?")
+# Wybór funkcji
+st.subheader("Wybierz funkcję")
 
-with st.form("translation_form"):
-
-    source_text = st.text_area(
-        "Wpisz tekst po polsku",
-        height=180,
-        placeholder="Np. Cześć! Jak minął Ci dzień?"
-    )
-
-    selected_language = st.selectbox(
-        "Wybierz język docelowy",
-        options=list(SUPPORTED_LANGUAGES.keys()),
-        index=0
-    )
-
-    submitted = st.form_submit_button(
-        f"✨ Przetłumacz na język {selected_language.lower()}",
-        type="primary",
-        use_container_width=True
-    )
+mode = st.radio(
+    "Co chcesz zrobić?",
+    options=["Tłumaczenie", "Korekta tekstu"],
+    horizontal=True
+)
 
 
-# Tłumaczenie
-if submitted:
+# Wybór języka
+selected_language = st.selectbox(
+    "Wybierz język docelowy",
+    options=list(SUPPORTED_LANGUAGES.keys())
+)
 
-    if not source_text.strip():
+target_language = SUPPORTED_LANGUAGES[selected_language]
 
-        st.warning("Najpierw wpisz tekst do tłumaczenia.")
 
-    else:
+# Formularz
+if mode == "Tłumaczenie":
 
-        target_language = SUPPORTED_LANGUAGES[selected_language]
+    st.subheader("🌍 Tłumaczenie tekstu")
 
-        try:
+    with st.form("translation_form"):
 
-            with st.spinner("Tłumaczę tekst..."):
+        source_text = st.text_area(
+            "Wpisz tekst po polsku",
+            height=180,
+            placeholder="Np. Cześć! Jak minął Ci dzień?"
+        )
 
-                translation = translate_text(
-                    source_text,
-                    target_language
+        submitted = st.form_submit_button(
+            "✨ Przetłumacz tekst",
+            type="primary",
+            use_container_width=True
+        )
+
+    if submitted:
+
+        if not source_text.strip():
+
+            st.warning("Najpierw wpisz tekst do tłumaczenia.")
+
+        else:
+
+            try:
+
+                with st.spinner("Tłumaczę tekst..."):
+
+                    translation = translate_text(
+                        source_text,
+                        target_language
+                    )
+
+                st.success("Tłumaczenie gotowe!")
+
+                st.subheader(f"Tłumaczenie – {selected_language}")
+
+                with st.container(border=True):
+                    st.write(translation)
+
+                st.text_area(
+                    "Tekst do skopiowania",
+                    value=translation,
+                    height=120
                 )
 
-            st.success("Tłumaczenie gotowe!")
+            except ValueError as error:
 
-            st.subheader(
-                f"🌍 Tłumaczenie – {selected_language}"
-            )
+                logger.warning("Błąd walidacji: %s", error)
+                st.error(str(error))
 
-            with st.container(border=True):
-                st.write(translation)
+            except Exception:
 
-            st.text_area(
-                "Tekst do skopiowania",
-                value=translation,
-                height=120
-            )
+                logger.exception("Błąd podczas tłumaczenia.")
 
-        except ValueError as error:
+                st.error(
+                    "Wystąpił błąd podczas tłumaczenia. "
+                    "Sprawdź konfigurację i połączenie z API."
+                )
 
-            logger.warning(
-                "Błąd walidacji: %s",
-                error
-            )
 
-            st.error(str(error))
+elif mode == "Korekta tekstu":
 
-        except Exception:
+    st.subheader("✍️ Korekta tekstu obcojęzycznego")
 
-            logger.exception(
-                "Nieoczekiwany błąd podczas tłumaczenia."
-            )
+    st.info(
+        "Wpisz tekst w wybranym języku obcym. "
+        "Lingua AI sprawdzi jego poprawność i wyjaśni błędy po polsku."
+    )
 
-            st.error(
-                "Wystąpił błąd podczas tłumaczenia. "
-                "Sprawdź konfigurację i połączenie z API."
-            )
+    with st.form("correction_form"):
 
-            st.info(
-                "Szczegóły błędu zostały zapisane w logs/app.log."
-            )
+        source_text = st.text_area(
+            f"Wpisz tekst w języku: {selected_language}",
+            height=200,
+            placeholder="Np. I has 25 years and I live in London since 2020."
+        )
+
+        submitted = st.form_submit_button(
+            "✍️ Popraw mój tekst",
+            type="primary",
+            use_container_width=True
+        )
+
+    if submitted:
+
+        if not source_text.strip():
+
+            st.warning("Najpierw wpisz tekst do korekty.")
+
+        else:
+
+            try:
+
+                with st.spinner("Sprawdzam tekst i analizuję błędy..."):
+
+                    correction = correct_text(
+                        source_text,
+                        target_language
+                    )
+
+                st.success("Analiza tekstu gotowa!")
+
+                st.subheader("Wynik korekty")
+
+                with st.container(border=True):
+                    st.markdown(correction)
+
+                st.text_area(
+                    "Wynik do skopiowania",
+                    value=correction,
+                    height=250
+                )
+
+            except ValueError as error:
+
+                logger.warning("Błąd walidacji: %s", error)
+                st.error(str(error))
+
+            except Exception:
+
+                logger.exception("Błąd podczas korekty tekstu.")
+
+                st.error(
+                    "Wystąpił błąd podczas korekty. "
+                    "Sprawdź konfigurację i połączenie z API."
+                )
 
 
 # Stopka
 st.divider()
 
 st.caption(
-    "Lingua AI | Wersja 2.0 | Polski → Wybrany język"
+    "Lingua AI | Wersja 3.0 | Tłumaczenie i korekta tekstów"
 )
+
