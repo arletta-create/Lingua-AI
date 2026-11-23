@@ -1,299 +1,255 @@
 
-import streamlit as st
 import logging
-
 from pathlib import Path
+
+import streamlit as st
 
 from services.translator import (
     translate_text,
     correct_text,
     naturalize_text,
+    explain_language,
     SUPPORTED_LANGUAGES,
-    SUPPORTED_STYLES
+    SUPPORTED_STYLES,
+    EXPLANATION_TYPES,
+    LinguaAIError,
+    MAX_TEXT_LENGTH,
 )
 
 
-# Konfiguracja logowania
+# ============================================================
+# KONFIGURACJA LOGOWANIA
+# ============================================================
+
 LOG_DIR = Path("logs")
 LOG_DIR.mkdir(exist_ok=True)
 
 logging.basicConfig(
-    filename=LOG_DIR / "app.log",
+    filename=LOG_DIR / "lingua_ai.log",
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s",
-    encoding="utf-8"
+    encoding="utf-8",
 )
 
 logger = logging.getLogger(__name__)
 
 
-# Konfiguracja strony
+# ============================================================
+# KONFIGURACJA STRONY
+# ============================================================
+
 st.set_page_config(
     page_title="Lingua AI",
     page_icon="🌍",
-    layout="centered"
+    layout="centered",
 )
 
+st.title("🌍 Lingua AI")
+st.subheader("Twój osobisty asystent nauki języków obcych")
 
-# Wygląd aplikacji
-st.markdown("""
-<style>
-    .block-container {
-        max-width: 850px;
-        padding-top: 3rem;
-    }
+st.write(
+    "Tłumacz teksty, poprawiaj błędy, "
+    "udoskonalaj wypowiedzi i poznawaj gramatykę "
+    "oraz słownictwo."
+)
 
-    .hero {
-        background: linear-gradient(120deg, #172554, #2563eb);
-        padding: 30px;
-        border-radius: 18px;
-        color: white;
-        margin-bottom: 25px;
-    }
-
-    .hero h1 {
-        color: white;
-    }
-
-    .hero p {
-        color: #dbeafe;
-    }
-</style>
-""", unsafe_allow_html=True)
+st.divider()
 
 
-# Nagłówek
-st.markdown("""
-<div class="hero">
-    <h1>🌍 Lingua AI</h1>
-    <p>
-        Twój osobisty asystent językowy AI.
-        Tłumacz, poprawiaj i udoskonalaj teksty w językach obcych.
-    </p>
-</div>
-""", unsafe_allow_html=True)
-
-
-# Wybór funkcji
-st.subheader("Wybierz funkcję")
+# ============================================================
+# WYBÓR TRYBU PRACY
+# ============================================================
 
 mode = st.radio(
-    "Co chcesz zrobić?",
-    options=[
+    "Wybierz, co chcesz zrobić:",
+    [
         "Tłumaczenie",
         "Korekta tekstu",
-        "Naturalizacja tekstu"
+        "Naturalizacja tekstu",
+        "Wyjaśnienie słownictwa i gramatyki",
     ],
-    horizontal=True
+    horizontal=False,
 )
 
 
-# Wybór języka
+# ============================================================
+# WYBÓR JĘZYKA
+# ============================================================
+
 selected_language = st.selectbox(
-    "Wybierz język",
-    options=list(SUPPORTED_LANGUAGES.keys())
+    "Wybierz język:",
+    list(SUPPORTED_LANGUAGES.keys()),
 )
 
 target_language = SUPPORTED_LANGUAGES[selected_language]
 
 
-# TŁUMACZENIE
-if mode == "Tłumaczenie":
+# ============================================================
+# DODATKOWE USTAWIENIA
+# ============================================================
 
-    st.subheader("🌍 Tłumaczenie tekstu")
+selected_style = None
+selected_explanation_type = None
 
-    with st.form("translation_form"):
-
-        source_text = st.text_area(
-            "Wpisz tekst po polsku",
-            height=180,
-            placeholder="Np. Cześć! Jak minął Ci dzień?"
-        )
-
-        submitted = st.form_submit_button(
-            "✨ Przetłumacz tekst",
-            type="primary",
-            use_container_width=True
-        )
-
-    if submitted:
-
-        if not source_text.strip():
-            st.warning("Najpierw wpisz tekst do tłumaczenia.")
-
-        else:
-            try:
-                with st.spinner("Tłumaczę tekst..."):
-                    translation = translate_text(
-                        source_text,
-                        target_language
-                    )
-
-                st.success("Tłumaczenie gotowe!")
-
-                st.subheader(f"Tłumaczenie – {selected_language}")
-
-                with st.container(border=True):
-                    st.write(translation)
-
-                st.text_area(
-                    "Tekst do skopiowania",
-                    value=translation,
-                    height=120
-                )
-
-            except ValueError as error:
-                logger.warning("Błąd walidacji: %s", error)
-                st.error(str(error))
-
-            except Exception:
-                logger.exception("Błąd podczas tłumaczenia.")
-                st.error(
-                    "Wystąpił błąd podczas tłumaczenia. "
-                    "Sprawdź konfigurację i połączenie z API."
-                )
-
-
-# KOREKTA TEKSTU
-elif mode == "Korekta tekstu":
-
-    st.subheader("✍️ Korekta tekstu obcojęzycznego")
-
-    st.info(
-        "Wpisz tekst w wybranym języku obcym. "
-        "Lingua AI sprawdzi jego poprawność i wyjaśni błędy po polsku."
+if mode == "Naturalizacja tekstu":
+    selected_style = st.radio(
+        "Wybierz styl wypowiedzi:",
+        SUPPORTED_STYLES,
+        horizontal=True,
     )
 
-    with st.form("correction_form"):
-
-        source_text = st.text_area(
-            f"Wpisz tekst w języku: {selected_language}",
-            height=200,
-            placeholder="Np. I has 25 years and I live in London since 2020."
-        )
-
-        submitted = st.form_submit_button(
-            "✍️ Popraw mój tekst",
-            type="primary",
-            use_container_width=True
-        )
-
-    if submitted:
-
-        if not source_text.strip():
-            st.warning("Najpierw wpisz tekst do korekty.")
-
-        else:
-            try:
-                with st.spinner("Sprawdzam tekst i analizuję błędy..."):
-                    correction = correct_text(
-                        source_text,
-                        target_language
-                    )
-
-                st.success("Analiza tekstu gotowa!")
-
-                st.subheader("Wynik korekty")
-
-                with st.container(border=True):
-                    st.markdown(correction)
-
-                st.text_area(
-                    "Wynik do skopiowania",
-                    value=correction,
-                    height=250
-                )
-
-            except ValueError as error:
-                logger.warning("Błąd walidacji: %s", error)
-                st.error(str(error))
-
-            except Exception:
-                logger.exception("Błąd podczas korekty tekstu.")
-                st.error(
-                    "Wystąpił błąd podczas korekty. "
-                    "Sprawdź konfigurację i połączenie z API."
-                )
-
-
-# NATURALIZACJA TEKSTU
-elif mode == "Naturalizacja tekstu":
-
-    st.subheader("✨ Naturalizacja tekstu")
-
-    st.info(
-        "Przekształć tekst tak, aby brzmiał naturalnie "
-        "dla rodzimego użytkownika wybranego języka."
+elif mode == "Wyjaśnienie słownictwa i gramatyki":
+    selected_explanation_type = st.radio(
+        "Co chcesz przeanalizować?",
+        EXPLANATION_TYPES,
+        horizontal=True,
     )
 
-    with st.form("naturalization_form"):
 
-        source_text = st.text_area(
-            f"Wpisz tekst w języku: {selected_language}",
-            height=200,
-            placeholder="Np. I would like to ask you if you have time to meet with me tomorrow."
-        )
+# ============================================================
+# POLE TEKSTOWE
+# ============================================================
 
-        selected_style = st.selectbox(
-            "Wybierz styl wypowiedzi",
-            options=SUPPORTED_STYLES,
-            index=1
-        )
+user_text = st.text_area(
+    "Wpisz tekst:",
+    height=200,
+    max_chars=MAX_TEXT_LENGTH,
+    placeholder="Wpisz tutaj tekst, który chcesz przeanalizować...",
+)
 
-        submitted = st.form_submit_button(
-            "✨ Ulepsz mój tekst",
-            type="primary",
-            use_container_width=True
-        )
+character_count = len(user_text)
 
-    if submitted:
+st.caption(
+    f"Liczba znaków: {character_count} / {MAX_TEXT_LENGTH}"
+)
 
-        if not source_text.strip():
-            st.warning("Najpierw wpisz tekst do naturalizacji.")
 
-        else:
-            try:
-                with st.spinner("Ulepszam tekst..."):
-                    naturalized = naturalize_text(
-                        source_text,
-                        target_language,
-                        selected_style
-                    )
+# ============================================================
+# OBSŁUGA PRZETWARZANIA TEKSTU
+# ============================================================
 
-                st.success("Naturalizacja tekstu gotowa!")
+def process_text():
+    """
+    Uruchamia wybraną funkcję Lingua AI
+    i zapisuje wynik w sesji Streamlit.
+    """
 
-                st.subheader(
-                    f"Naturalna wersja – {selected_language}"
+    cleaned_text = user_text.strip()
+
+    if not cleaned_text:
+        st.warning("Najpierw wpisz tekst.")
+        return
+
+    try:
+        with st.spinner("Lingua AI analizuje tekst..."):
+
+            if mode == "Tłumaczenie":
+                result = translate_text(
+                    cleaned_text,
+                    target_language,
                 )
 
-                st.caption(f"Wybrany styl: {selected_style}")
-
-                with st.container(border=True):
-                    st.write(naturalized)
-
-                st.text_area(
-                    "Tekst do skopiowania",
-                    value=naturalized,
-                    height=180
+            elif mode == "Korekta tekstu":
+                result = correct_text(
+                    cleaned_text,
+                    target_language,
                 )
 
-            except ValueError as error:
-                logger.warning("Błąd walidacji: %s", error)
-                st.error(str(error))
-
-            except Exception:
-                logger.exception("Błąd podczas naturalizacji tekstu.")
-                st.error(
-                    "Wystąpił błąd podczas naturalizacji. "
-                    "Sprawdź konfigurację i połączenie z API."
+            elif mode == "Naturalizacja tekstu":
+                result = naturalize_text(
+                    cleaned_text,
+                    target_language,
+                    selected_style,
                 )
 
+            elif mode == "Wyjaśnienie słownictwa i gramatyki":
+                result = explain_language(
+                    cleaned_text,
+                    target_language,
+                    selected_explanation_type,
+                )
 
-# Stopka
+            else:
+                st.error("Nieznany tryb pracy.")
+                return
+
+        st.session_state["last_result"] = result
+        st.session_state["last_mode"] = mode
+
+        logger.info(
+            "Operacja zakończona pomyślnie: %s",
+            mode,
+        )
+
+    except ValueError as error:
+        logger.warning(
+            "Błąd walidacji danych: %s",
+            error,
+        )
+        st.warning(str(error))
+
+    except LinguaAIError as error:
+        logger.error(
+            "Błąd Lingua AI: %s",
+            error,
+        )
+        st.error(str(error))
+
+    except Exception:
+        logger.exception(
+            "Nieoczekiwany błąd aplikacji."
+        )
+        st.error(
+            "Wystąpił nieoczekiwany błąd. "
+            "Spróbuj ponownie."
+        )
+
+
+# ============================================================
+# PRZYCISK URUCHAMIAJĄCY
+# ============================================================
+
+if st.button(
+    "🚀 Przetwórz tekst",
+    type="primary",
+    use_container_width=True,
+):
+    process_text()
+
+
+# ============================================================
+# WYŚWIETLANIE WYNIKU
+# ============================================================
+
+if st.session_state.get("last_result"):
+
+    st.divider()
+
+    st.subheader("Wynik")
+
+    last_mode = st.session_state.get("last_mode", "")
+
+    st.caption(f"Tryb: {last_mode}")
+
+    st.markdown(
+        st.session_state["last_result"]
+    )
+
+    st.text_area(
+        "Tekst do skopiowania:",
+        value=st.session_state["last_result"],
+        height=180,
+    )
+
+
+# ============================================================
+# STOPKA
+# ============================================================
+
 st.divider()
 
 st.caption(
-    "Lingua AI | Wersja 4.0 | Tłumaczenie, korekta i naturalizacja"
+    "Lingua AI V5.0 | Asystent nauki języków obcych"
 )
 
 
