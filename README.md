@@ -207,3 +207,12 @@ Projekt stanowi praktyczne zastosowanie języka Python, integracji z API oraz te
 **Wersja:** 1.0  
 **Status:** Wersja podstawowa – działająca  
 **Technologie:** Python, Streamlit, OpenAI API  
+
+## Informacje o projekcie
+
+Lingua AI jest aplikacją rozwijaną w ramach projektu edukacyjnego.
+Jej celem jest wykorzystanie sztucznej inteligencji
+do wspomagania nauki języków obcych.
+
+Projekt jest rozwijany etapowo, a kolejne wersje
+będą rozszerzać jego funkcjonalności.
