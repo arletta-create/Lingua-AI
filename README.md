@@ -216,3 +216,16 @@ do wspomagania nauki języków obcych.
 
 Projekt jest rozwijany etapowo, a kolejne wersje
 będą rozszerzać jego funkcjonalności.
+
+## Aktualny status projektu
+
+Aplikacja znajduje się na etapie pierwszej działającej wersji (V1.0).
+
+Obecnie użytkownik może wprowadzić tekst w języku polskim
+i otrzymać jego tłumaczenie na język angielski.
+
+Tłumaczenie jest generowane z wykorzystaniem modelu GPT-4o
+za pośrednictwem OpenAI API.
+
+Kolejne etapy rozwoju projektu będą obejmować rozszerzenie
+obsługi języków oraz dodanie funkcji wspomagających naukę.
