@@ -1,2 +1,5 @@
 .env
-logs
+logs/
+__pycache__/
+*.pyc
+.venv/
