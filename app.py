@@ -4,6 +4,7 @@ from pathlib import Path
 
 import streamlit as st
 
+
 from services.translator import (
     translate_text,
     correct_text,
@@ -14,6 +15,11 @@ from services.translator import (
     EXPLANATION_TYPES,
     LinguaAIError,
     MAX_TEXT_LENGTH,
+)
+
+from services.speech import (
+    get_speech_player_html,
+    MAX_SPEECH_TEXT_LENGTH,
 )
 
 
@@ -50,7 +56,8 @@ st.subheader("Twój osobisty asystent nauki języków obcych")
 st.write(
     "Tłumacz teksty, poprawiaj błędy, "
     "udoskonalaj wypowiedzi i poznawaj gramatykę "
-    "oraz słownictwo."
+    "oraz słownictwo. Możesz również odsłuchiwać "
+    "prawidłową wymowę słów i zdań."
 )
 
 st.divider()
@@ -67,6 +74,7 @@ mode = st.radio(
         "Korekta tekstu",
         "Naturalizacja tekstu",
         "Wyjaśnienie słownictwa i gramatyki",
+        "Odsłuchiwanie wymowy",
     ],
     horizontal=False,
 )
@@ -110,17 +118,28 @@ elif mode == "Wyjaśnienie słownictwa i gramatyki":
 # POLE TEKSTOWE
 # ============================================================
 
+if mode == "Odsłuchiwanie wymowy":
+    text_limit = MAX_SPEECH_TEXT_LENGTH
+    text_placeholder = (
+        "Wpisz słowo lub zdanie, którego wymowę chcesz usłyszeć..."
+    )
+else:
+    text_limit = MAX_TEXT_LENGTH
+    text_placeholder = (
+        "Wpisz tutaj tekst, który chcesz przeanalizować..."
+    )
+
 user_text = st.text_area(
     "Wpisz tekst:",
     height=200,
-    max_chars=MAX_TEXT_LENGTH,
-    placeholder="Wpisz tutaj tekst, który chcesz przeanalizować...",
+    max_chars=text_limit,
+    placeholder=text_placeholder,
 )
 
 character_count = len(user_text)
 
 st.caption(
-    f"Liczba znaków: {character_count} / {MAX_TEXT_LENGTH}"
+    f"Liczba znaków: {character_count} / {text_limit}"
 )
 
 
@@ -206,22 +225,102 @@ def process_text():
 
 
 # ============================================================
-# PRZYCISK URUCHAMIAJĄCY
+# OBSŁUGA ODSŁUCHIWANIA AUDIO
 # ============================================================
 
-if st.button(
-    "🚀 Przetwórz tekst",
-    type="primary",
-    use_container_width=True,
-):
-    process_text()
+if mode == "Odsłuchiwanie wymowy":
+
+    st.info(
+        "Wpisz słowo lub zdanie w wybranym języku. "
+        "Następnie przygotuj odtwarzacz, aby usłyszeć wymowę."
+    )
+
+    if st.button(
+        "🎧 Przygotuj wymowę",
+        type="primary",
+        use_container_width=True,
+    ):
+
+        cleaned_text = user_text.strip()
+
+        if not cleaned_text:
+            st.warning(
+                "Najpierw wpisz tekst, którego wymowę chcesz usłyszeć."
+            )
+
+        else:
+            try:
+                speech_html = get_speech_player_html(
+                    cleaned_text,
+                    selected_language,
+                )
+
+                st.session_state["speech_html"] = speech_html
+                st.session_state["speech_text"] = cleaned_text
+                st.session_state["speech_language"] = selected_language
+
+                logger.info(
+                    "Przygotowano odtwarzacz wymowy: %s",
+                    selected_language,
+                )
+
+            except ValueError as error:
+                logger.warning(
+                    "Błąd przygotowania odtwarzacza: %s",
+                    error,
+                )
+                st.warning(str(error))
+
+            except Exception:
+                logger.exception(
+                    "Nieoczekiwany błąd odtwarzacza audio."
+                )
+                st.error(
+                    "Nie udało się przygotować odtwarzacza. "
+                    "Spróbuj ponownie."
+                )
+
+    # Wyświetlenie odtwarzacza tylko wtedy,
+    # gdy tekst i język odpowiadają aktualnym ustawieniom.
+
+    if (
+        st.session_state.get("speech_html")
+        and st.session_state.get("speech_text") == user_text.strip()
+        and st.session_state.get("speech_language") == selected_language
+    ):
+
+        st.divider()
+        st.subheader("Odtwarzacz wymowy")
+
+        st.iframe(
+            st.session_state["speech_html"],
+            height=260,
+)
+
+
+# ============================================================
+# PRZYCISK URUCHAMIAJĄCY PRZETWARZANIE
+# ============================================================
+
+else:
+
+    if st.button(
+        "🚀 Przetwórz tekst",
+        type="primary",
+        use_container_width=True,
+    ):
+        process_text()
 
 
 # ============================================================
 # WYŚWIETLANIE WYNIKU
 # ============================================================
 
-if st.session_state.get("last_result"):
+if (
+    st.session_state.get("last_result")
+    and st.session_state.get("last_mode") == mode
+    and mode != "Odsłuchiwanie wymowy"
+):
 
     st.divider()
 
@@ -249,7 +348,7 @@ if st.session_state.get("last_result"):
 st.divider()
 
 st.caption(
-    "Lingua AI V5.0 | Asystent nauki języków obcych"
+    "Lingua AI V6.0 | Asystent nauki języków obcych"
 )
 
 
