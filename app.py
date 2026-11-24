@@ -1,9 +1,9 @@
 
 import logging
+import random
 from pathlib import Path
 
 import streamlit as st
-
 
 from services.translator import (
     translate_text,
@@ -20,6 +20,13 @@ from services.translator import (
 from services.speech import (
     get_speech_player_html,
     MAX_SPEECH_TEXT_LENGTH,
+)
+
+from services.vocabulary import (
+    generate_vocabulary_set,
+    DEFAULT_WORD_COUNT,
+    MIN_WORD_COUNT,
+    MAX_WORD_COUNT,
 )
 
 
@@ -41,6 +48,239 @@ logger = logging.getLogger(__name__)
 
 
 # ============================================================
+# GOTOWE ZESTAWY SŁOWNICTWA
+# ============================================================
+
+# Każdy wpis zawiera:
+# polskie znaczenie, English, German, Spanish, French, Italian.
+
+READY_VOCABULARY = {
+    "Podstawowe słówka": [
+        ("dom", "house", "Haus", "casa", "maison", "casa"),
+        ("woda", "water", "Wasser", "agua", "eau", "acqua"),
+        ("jedzenie", "food", "Essen", "comida", "nourriture", "cibo"),
+        ("dzień", "day", "Tag", "día", "jour", "giorno"),
+        ("przyjaciel", "friend", "Freund", "amigo", "ami", "amico"),
+    ],
+    "Podróże": [
+        ("lotnisko", "airport", "Flughafen", "aeropuerto", "aéroport", "aeroporto"),
+        ("hotel", "hotel", "Hotel", "hotel", "hôtel", "hotel"),
+        ("bilet", "ticket", "Fahrkarte", "billete", "billet", "biglietto"),
+        ("pociąg", "train", "Zug", "tren", "train", "treno"),
+        ("walizka", "suitcase", "Koffer", "maleta", "valise", "valigia"),
+    ],
+    "Jedzenie": [
+        ("chleb", "bread", "Brot", "pan", "pain", "pane"),
+        ("mleko", "milk", "Milch", "leche", "lait", "latte"),
+        ("jabłko", "apple", "Apfel", "manzana", "pomme", "mela"),
+        ("ser", "cheese", "Käse", "queso", "fromage", "formaggio"),
+        ("kawa", "coffee", "Kaffee", "café", "café", "caffè"),
+    ],
+    "Praca": [
+        ("biuro", "office", "Büro", "oficina", "bureau", "ufficio"),
+        ("spotkanie", "meeting", "Besprechung", "reunión", "réunion", "riunione"),
+        ("komputer", "computer", "Computer", "ordenador", "ordinateur", "computer"),
+        ("dokument", "document", "Dokument", "documento", "document", "documento"),
+        ("kalendarz", "calendar", "Kalender", "calendario", "calendrier", "calendario"),
+    ],
+    "Zakupy": [
+        ("sklep", "shop", "Geschäft", "tienda", "magasin", "negozio"),
+        ("cena", "price", "Preis", "precio", "prix", "prezzo"),
+        ("pieniądze", "money", "Geld", "dinero", "argent", "denaro"),
+        ("karta", "card", "Karte", "tarjeta", "carte", "carta"),
+        ("torba", "bag", "Tasche", "bolsa", "sac", "borsa"),
+    ],
+    "Życie codzienne": [
+        ("rano", "morning", "Morgen", "mañana", "matin", "mattina"),
+        ("wieczór", "evening", "Abend", "tarde", "soir", "sera"),
+        ("śniadanie", "breakfast", "Frühstück", "desayuno", "petit-déjeuner", "colazione"),
+        ("rodzina", "family", "Familie", "familia", "famille", "famiglia"),
+        ("praca", "work", "Arbeit", "trabajo", "travail", "lavoro"),
+    ],
+}
+
+
+LANGUAGE_INDEX = {
+    "English": 1,
+    "German": 2,
+    "Spanish": 3,
+    "French": 4,
+    "Italian": 5,
+}
+
+
+def get_ready_vocabulary(category, target_language):
+    """Pobiera gotowy zestaw słówek."""
+
+    language_index = LANGUAGE_INDEX[target_language]
+
+    words = []
+
+    for item in READY_VOCABULARY[category]:
+        words.append({
+            "word": item[language_index],
+            "translation": item[0],
+            "example": "",
+            "example_translation": "",
+        })
+
+    return words
+
+
+# ============================================================
+# FUNKCJE POMOCNICZE TRENINGU
+# ============================================================
+
+def initialize_vocabulary_state():
+    """Inicjalizuje dane treningu w sesji Streamlit."""
+
+    defaults = {
+        "vocabulary_words": [],
+        "vocabulary_index": 0,
+        "vocabulary_source": None,
+        "vocabulary_category": None,
+        "vocabulary_language": None,
+        "vocabulary_topic": None,
+        "vocabulary_quiz_score": 0,
+        "vocabulary_quiz_index": 0,
+        "vocabulary_quiz_answers": [],
+        "vocabulary_quiz_finished": False,
+        "vocabulary_quiz_wrong": [],
+        "vocabulary_quiz_current": None,
+        "vocabulary_quiz_feedback": None,
+        "vocabulary_training_type": None,
+    }
+
+    for key, value in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = value
+
+
+def reset_vocabulary_training(words, source, category, language, topic=None):
+    """Rozpoczyna nowy trening słownictwa."""
+
+    st.session_state["vocabulary_words"] = words
+    st.session_state["vocabulary_index"] = 0
+    st.session_state["vocabulary_source"] = source
+    st.session_state["vocabulary_category"] = category
+    st.session_state["vocabulary_language"] = language
+    st.session_state["vocabulary_topic"] = topic
+
+    st.session_state["vocabulary_quiz_score"] = 0
+    st.session_state["vocabulary_quiz_index"] = 0
+    st.session_state["vocabulary_quiz_answers"] = []
+    st.session_state["vocabulary_quiz_finished"] = False
+    st.session_state["vocabulary_quiz_wrong"] = []
+    st.session_state["vocabulary_quiz_current"] = None
+    st.session_state["vocabulary_quiz_feedback"] = None
+    st.session_state["vocabulary_training_type"] = None
+    st.session_state["show_vocabulary_translation"] = False
+    st.session_state.pop("vocabulary_speech_html", None)
+    st.session_state.pop("vocabulary_speech_word", None)
+
+
+def get_quiz_options(correct_word, vocabulary_words, target_language):
+    """Przygotowuje cztery unikalne odpowiedzi do quizu."""
+
+    correct_answer = correct_word["translation"]
+    candidates = []
+
+    # Najpierw wykorzystujemy tłumaczenia z aktualnego zestawu.
+    for word in vocabulary_words:
+        translation = word["translation"]
+
+        if translation.casefold() != correct_answer.casefold():
+            candidates.append(translation)
+
+    # Uzupełniamy pulę tłumaczeniami z gotowych zestawów.
+    for category in READY_VOCABULARY:
+        ready_words = get_ready_vocabulary(category, target_language)
+
+        for word in ready_words:
+            translation = word["translation"]
+
+            if translation.casefold() != correct_answer.casefold():
+                candidates.append(translation)
+
+    # Usuwamy duplikaty, zachowując pierwszą wersję zapisu.
+    unique_candidates = list({
+        candidate.casefold(): candidate
+        for candidate in candidates
+    }.values())
+
+    if len(unique_candidates) < 3:
+        raise LinguaAIError(
+            "Nie udało się przygotować czterech różnych odpowiedzi."
+        )
+
+    random.shuffle(unique_candidates)
+    options = unique_candidates[:3] + [correct_answer]
+    random.shuffle(options)
+
+    return options
+
+
+def prepare_quiz_question(target_language):
+    """Przygotowuje pytanie quizu i cztery różne odpowiedzi."""
+
+    words = st.session_state["vocabulary_words"]
+    index = st.session_state["vocabulary_quiz_index"]
+
+    if index >= len(words):
+        st.session_state["vocabulary_quiz_finished"] = True
+        return
+
+    correct_word = words[index]
+
+    options = get_quiz_options(
+        correct_word,
+        words,
+        target_language,
+    )
+
+    st.session_state["vocabulary_quiz_current"] = {
+        "word": correct_word["word"],
+        "correct": correct_word["translation"],
+        "options": options,
+    }
+
+    st.session_state["vocabulary_quiz_feedback"] = None
+
+
+def answer_quiz(answer):
+    """Sprawdza odpowiedź użytkownika."""
+
+    question = st.session_state["vocabulary_quiz_current"]
+
+    if not question or st.session_state["vocabulary_quiz_feedback"] is not None:
+        return
+
+    index = st.session_state["vocabulary_quiz_index"]
+    correct = answer == question["correct"]
+
+    if correct:
+        st.session_state["vocabulary_quiz_score"] += 1
+        feedback = "correct"
+    else:
+        feedback = "wrong"
+        wrong_word = st.session_state["vocabulary_words"][index]
+
+        wrong_words = st.session_state.setdefault(
+            "vocabulary_quiz_wrong",
+            [],
+        )
+
+        if wrong_word not in wrong_words:
+            wrong_words.append(wrong_word)
+
+    st.session_state["vocabulary_quiz_feedback"] = {
+        "status": feedback,
+        "answer": answer,
+        "correct": question["correct"],
+    }
+
+
+# ============================================================
 # KONFIGURACJA STRONY
 # ============================================================
 
@@ -54,10 +294,8 @@ st.title("🌍 Lingua AI")
 st.subheader("Twój osobisty asystent nauki języków obcych")
 
 st.write(
-    "Tłumacz teksty, poprawiaj błędy, "
-    "udoskonalaj wypowiedzi i poznawaj gramatykę "
-    "oraz słownictwo. Możesz również odsłuchiwać "
-    "prawidłową wymowę słów i zdań."
+    "Tłumacz teksty, poprawiaj błędy, udoskonalaj wypowiedzi, "
+    "poznawaj gramatykę i słownictwo oraz ćwicz wymowę."
 )
 
 st.divider()
@@ -75,13 +313,14 @@ mode = st.radio(
         "Naturalizacja tekstu",
         "Wyjaśnienie słownictwa i gramatyki",
         "Odsłuchiwanie wymowy",
+        "Trening słownictwa",
     ],
     horizontal=False,
 )
 
 
 # ============================================================
-# WYBÓR JĘZYKA
+# WSPÓLNY WYBÓR JĘZYKA
 # ============================================================
 
 selected_language = st.selectbox(
@@ -93,252 +332,783 @@ target_language = SUPPORTED_LANGUAGES[selected_language]
 
 
 # ============================================================
-# DODATKOWE USTAWIENIA
+# V7.0 - TRENING SŁOWNICTWA
 # ============================================================
 
-selected_style = None
-selected_explanation_type = None
+if mode == "Trening słownictwa":
 
-if mode == "Naturalizacja tekstu":
-    selected_style = st.radio(
-        "Wybierz styl wypowiedzi:",
-        SUPPORTED_STYLES,
+    initialize_vocabulary_state()
+
+    st.divider()
+    st.header("📚 Trening słownictwa")
+
+    st.write(
+        "Ucz się nowych słówek za pomocą fiszek i quizów. "
+        "Wybierz gotowy zestaw lub stwórz własny z pomocą AI."
+    )
+
+    vocabulary_source = st.radio(
+        "Skąd chcesz pobrać słówka?",
+        [
+            "Gotowy zestaw",
+            "Własny zestaw AI",
+        ],
         horizontal=True,
+        key="vocabulary_source_choice",
     )
 
-elif mode == "Wyjaśnienie słownictwa i gramatyki":
-    selected_explanation_type = st.radio(
-        "Co chcesz przeanalizować?",
-        EXPLANATION_TYPES,
-        horizontal=True,
-    )
+    words_to_load = None
+    selected_category = None
+    selected_topic = None
 
+    if vocabulary_source == "Gotowy zestaw":
 
-# ============================================================
-# POLE TEKSTOWE
-# ============================================================
+        selected_category = st.selectbox(
+            "Wybierz temat:",
+            list(READY_VOCABULARY.keys()),
+        )
 
-if mode == "Odsłuchiwanie wymowy":
-    text_limit = MAX_SPEECH_TEXT_LENGTH
-    text_placeholder = (
-        "Wpisz słowo lub zdanie, którego wymowę chcesz usłyszeć..."
-    )
-else:
-    text_limit = MAX_TEXT_LENGTH
-    text_placeholder = (
-        "Wpisz tutaj tekst, który chcesz przeanalizować..."
-    )
+        st.info(
+            "Gotowe zestawy są dostępne bez korzystania z API OpenAI."
+        )
 
-user_text = st.text_area(
-    "Wpisz tekst:",
-    height=200,
-    max_chars=text_limit,
-    placeholder=text_placeholder,
-)
+        if st.button(
+            "📖 Załaduj gotowy zestaw",
+            type="primary",
+            use_container_width=True,
+        ):
 
-character_count = len(user_text)
+            words_to_load = get_ready_vocabulary(
+                selected_category,
+                target_language,
+            )
 
-st.caption(
-    f"Liczba znaków: {character_count} / {text_limit}"
-)
+            reset_vocabulary_training(
+                words_to_load,
+                "Gotowy zestaw",
+                selected_category,
+                selected_language,
+            )
 
+            st.session_state["vocabulary_training_type"] = None
 
-# ============================================================
-# OBSŁUGA PRZETWARZANIA TEKSTU
-# ============================================================
+    else:
 
-def process_text():
-    """
-    Uruchamia wybraną funkcję Lingua AI
-    i zapisuje wynik w sesji Streamlit.
-    """
+        selected_topic = st.text_input(
+            "Wpisz temat zestawu:",
+            placeholder="Np. podróże, biznes, zdrowie, sport...",
+            max_chars=120,
+        )
 
-    cleaned_text = user_text.strip()
+        word_count = st.slider(
+            "Liczba słówek:",
+            min_value=MIN_WORD_COUNT,
+            max_value=MAX_WORD_COUNT,
+            value=DEFAULT_WORD_COUNT,
+        )
 
-    if not cleaned_text:
-        st.warning("Najpierw wpisz tekst.")
-        return
+        st.caption(
+            "Generowanie zestawu wykorzystuje API OpenAI "
+            "i może wiązać się z niewielkim kosztem."
+        )
 
-    try:
-        with st.spinner("Lingua AI analizuje tekst..."):
+        if st.button(
+            "✨ Wygeneruj zestaw AI",
+            type="primary",
+            use_container_width=True,
+        ):
 
-            if mode == "Tłumaczenie":
-                result = translate_text(
-                    cleaned_text,
-                    target_language,
-                )
-
-            elif mode == "Korekta tekstu":
-                result = correct_text(
-                    cleaned_text,
-                    target_language,
-                )
-
-            elif mode == "Naturalizacja tekstu":
-                result = naturalize_text(
-                    cleaned_text,
-                    target_language,
-                    selected_style,
-                )
-
-            elif mode == "Wyjaśnienie słownictwa i gramatyki":
-                result = explain_language(
-                    cleaned_text,
-                    target_language,
-                    selected_explanation_type,
-                )
+            if not selected_topic.strip():
+                st.warning("Najpierw wpisz temat zestawu.")
 
             else:
-                st.error("Nieznany tryb pracy.")
-                return
 
-        st.session_state["last_result"] = result
-        st.session_state["last_mode"] = mode
+                try:
+                    with st.spinner(
+                        "AI przygotowuje zestaw słówek..."
+                    ):
 
-        logger.info(
-            "Operacja zakończona pomyślnie: %s",
-            mode,
+                        words_to_load = generate_vocabulary_set(
+                            topic=selected_topic,
+                            target_language=target_language,
+                            count=word_count,
+                        )
+
+                    reset_vocabulary_training(
+                        words_to_load,
+                        "Własny zestaw AI",
+                        None,
+                        selected_language,
+                        selected_topic,
+                    )
+
+                    st.success(
+                        f"Przygotowano {len(words_to_load)} słówek!"
+                    )
+
+                    logger.info(
+                        "Wygenerowano zestaw słówek AI: %s",
+                        selected_topic,
+                    )
+
+                except LinguaAIError as error:
+                    st.error(str(error))
+
+                    logger.warning(
+                        "Błąd generowania zestawu: %s",
+                        error,
+                    )
+
+                except Exception:
+                    logger.exception(
+                        "Nieoczekiwany błąd generowania słownictwa."
+                    )
+
+                    st.error(
+                        "Nie udało się wygenerować zestawu. "
+                        "Spróbuj ponownie."
+                    )
+
+    # --------------------------------------------------------
+    # WYBÓR RODZAJU TRENINGU
+    # --------------------------------------------------------
+
+    vocabulary_words = st.session_state["vocabulary_words"]
+
+    if vocabulary_words:
+
+        st.divider()
+
+        st.success(
+            f"Załadowano zestaw: {len(vocabulary_words)} słówek."
         )
 
-    except ValueError as error:
-        logger.warning(
-            "Błąd walidacji danych: %s",
-            error,
+        training_type = st.radio(
+            "Wybierz sposób nauki:",
+            [
+                "Fiszki",
+                "Quiz",
+            ],
+            horizontal=True,
+            key="vocabulary_training_choice",
         )
-        st.warning(str(error))
 
-    except LinguaAIError as error:
-        logger.error(
-            "Błąd Lingua AI: %s",
-            error,
-        )
-        st.error(str(error))
+        if st.session_state["vocabulary_training_type"] != training_type:
 
-    except Exception:
-        logger.exception(
-            "Nieoczekiwany błąd aplikacji."
-        )
-        st.error(
-            "Wystąpił nieoczekiwany błąd. "
-            "Spróbuj ponownie."
-        )
+            st.session_state["vocabulary_training_type"] = training_type
+
+            st.session_state["vocabulary_index"] = 0
+            st.session_state["vocabulary_quiz_score"] = 0
+            st.session_state["vocabulary_quiz_index"] = 0
+            st.session_state["vocabulary_quiz_answers"] = []
+            st.session_state["vocabulary_quiz_finished"] = False
+            st.session_state["vocabulary_quiz_wrong"] = []
+            st.session_state["vocabulary_quiz_current"] = None
+            st.session_state["vocabulary_quiz_feedback"] = None
+
+        # ====================================================
+        # FISZKI
+        # ====================================================
+
+        if training_type == "Fiszki":
+
+            index = st.session_state["vocabulary_index"]
+
+            current_word = vocabulary_words[index]
+
+            st.progress(
+                (index + 1) / len(vocabulary_words)
+            )
+
+            st.caption(
+                f"Słówko {index + 1} z {len(vocabulary_words)}"
+            )
+
+            if index == len(vocabulary_words) - 1:
+                st.success("🎉 To ostatnie słówko w tym zestawie!")
+
+            st.markdown("### Twoje słówko")
+
+            st.markdown(
+                f"## {current_word['word']}"
+            )
+
+            if st.button(
+                "🔊 Posłuchaj wymowy",
+                use_container_width=True,
+            ):
+
+                try:
+                    speech_html = get_speech_player_html(
+                        current_word["word"],
+                        selected_language,
+                    )
+
+                    st.session_state["vocabulary_speech_html"] = speech_html
+                    st.session_state["vocabulary_speech_word"] = current_word["word"]
+
+                except ValueError as error:
+                    st.warning(str(error))
+
+            if (
+                st.session_state.get("vocabulary_speech_html")
+                and st.session_state.get("vocabulary_speech_word")
+                == current_word["word"]
+            ):
+
+                st.iframe(
+                    st.session_state["vocabulary_speech_html"],
+                    height=260,
+                )
+
+            if st.button(
+                "👁️ Pokaż tłumaczenie",
+                use_container_width=True,
+            ):
+
+                st.session_state["show_vocabulary_translation"] = True
+
+            if st.session_state.get("show_vocabulary_translation"):
+
+                st.success(
+                    f"Tłumaczenie: {current_word['translation']}"
+                )
+
+                if current_word.get("example"):
+
+                    st.markdown("**Przykładowe zdanie:**")
+
+                    st.write(current_word["example"])
+
+                    st.caption(
+                        current_word["example_translation"]
+                    )
+
+                if st.button(
+                    "❌ To słówko sprawia mi trudność",
+                    use_container_width=True,
+                ):
+
+                    difficult_words = st.session_state.setdefault(
+                        "vocabulary_difficult_words",
+                        [],
+                    )
+
+                    if current_word not in difficult_words:
+                        difficult_words.append(current_word)
+
+                    st.info(
+                        "Słówko dodano do listy trudniejszych słówek."
+                    )
+
+            if index == len(vocabulary_words) - 1:
+                st.success(
+                    "🎉 To ostatnie słówko w tym zestawie!"
+                )
+
+            st.divider()
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+
+                if st.button(
+                    "⬅️ Poprzednie",
+                    use_container_width=True,
+                    disabled=index == 0,
+                ):
+
+                    st.session_state["vocabulary_index"] -= 1
+                    st.session_state["show_vocabulary_translation"] = False
+                    st.rerun()
+
+            with col2:
+
+                if st.button(
+                    "Następne ➡️",
+                    use_container_width=True,
+                ):
+
+                    if index < len(vocabulary_words) - 1:
+                        st.session_state["vocabulary_index"] += 1
+                        st.session_state["show_vocabulary_translation"] = False
+                        st.rerun()
+
+                    else:
+                        st.success(
+                            "Gratulacje! Przejrzałeś cały zestaw."
+                        )
+
+            difficult_words = st.session_state.get(
+                "vocabulary_difficult_words",
+                [],
+            )
+
+            if difficult_words:
+
+                st.divider()
+
+                st.subheader("⭐ Trudniejsze słówka")
+
+                for item in difficult_words:
+                    st.write(
+                        f"• {item['word']} — {item['translation']}"
+                    )
+
+                if st.button(
+                    "🔁 Powtórz trudniejsze słówka",
+                    use_container_width=True,
+                ):
+
+                    reset_vocabulary_training(
+                        difficult_words,
+                        "Powtórka",
+                        None,
+                        selected_language,
+                    )
+
+                    st.session_state["vocabulary_training_type"] = "Fiszki"
+
+                    st.rerun()
+
+        # ====================================================
+        # QUIZ
+        # ====================================================
+
+        elif training_type == "Quiz":
+
+            if not st.session_state["vocabulary_quiz_finished"]:
+
+                if st.session_state["vocabulary_quiz_current"] is None:
+                    prepare_quiz_question(target_language)
+
+                question = st.session_state["vocabulary_quiz_current"]
+
+                if question:
+
+                    index = st.session_state["vocabulary_quiz_index"]
+
+                    st.progress(
+                        (index + 1) / len(vocabulary_words)
+                    )
+
+                    st.caption(
+                        f"Pytanie {index + 1} z {len(vocabulary_words)}"
+                    )
+
+                    st.metric(
+                        "Zdobyte punkty",
+                        st.session_state["vocabulary_quiz_score"],
+                    )
+
+                    st.markdown("### Co oznacza to słowo?")
+
+                    st.markdown(
+                        f"## {question['word']}"
+                    )
+
+                    feedback = st.session_state["vocabulary_quiz_feedback"]
+
+                    if feedback is None:
+
+                        selected_answer = st.radio(
+                            "Wybierz prawidłowe tłumaczenie:",
+                            question["options"],
+                            key=f"quiz_answer_{index}",
+                        )
+
+                        if st.button(
+                            "Sprawdź odpowiedź",
+                            type="primary",
+                            use_container_width=True,
+                        ):
+
+                            answer_quiz(selected_answer)
+                            st.rerun()
+
+                    else:
+
+                        if feedback["status"] == "correct":
+
+                            st.success("Świetnie! Poprawna odpowiedź! 🎉")
+
+                        else:
+
+                            st.error(
+                                f"Niestety, poprawna odpowiedź to: "
+                                f"{feedback['correct']}"
+                            )
+
+                        if st.button(
+                            "Następne pytanie ➡️",
+                            type="primary",
+                            use_container_width=True,
+                        ):
+
+                            st.session_state["vocabulary_quiz_index"] += 1
+                            st.session_state["vocabulary_quiz_current"] = None
+                            st.session_state["vocabulary_quiz_feedback"] = None
+
+                            if (
+                                st.session_state["vocabulary_quiz_index"]
+                                >= len(vocabulary_words)
+                            ):
+                                st.session_state["vocabulary_quiz_finished"] = True
+
+                            st.rerun()
+
+            # ------------------------------------------------
+            # WYNIK KOŃCOWY
+            # ------------------------------------------------
+
+            if st.session_state["vocabulary_quiz_finished"]:
+
+                score = st.session_state["vocabulary_quiz_score"]
+                total = len(vocabulary_words)
+
+                percentage = round(score / total * 100)
+
+                st.divider()
+
+                st.subheader("🏆 Twój wynik")
+
+                st.metric(
+                    "Poprawne odpowiedzi",
+                    f"{score} / {total}",
+                )
+
+                st.progress(percentage / 100)
+
+                st.write(
+                    f"Twój wynik: **{percentage}%**"
+                )
+
+                if percentage == 100:
+                    st.success("Doskonale! Wszystkie odpowiedzi poprawne! 🥇")
+
+                elif percentage >= 70:
+                    st.success("Bardzo dobrze! Świetna robota! 👏")
+
+                elif percentage >= 40:
+                    st.info("Dobry początek. Warto jeszcze poćwiczyć.")
+
+                else:
+                    st.warning(
+                        "Nie przejmuj się. Powtórz słówka i spróbuj ponownie."
+                    )
+
+                wrong_words = st.session_state["vocabulary_quiz_wrong"]
+
+                if wrong_words:
+
+                    st.subheader("📌 Słówka do powtórzenia")
+
+                    for item in wrong_words:
+
+                        st.write(
+                            f"• {item['word']} — {item['translation']}"
+                        )
+
+                    if st.button(
+                        "🔁 Powtórz błędne słówka",
+                        use_container_width=True,
+                    ):
+
+                        reset_vocabulary_training(
+                            wrong_words,
+                            "Powtórka błędnych słówek",
+                            None,
+                            selected_language,
+                        )
+
+                        st.session_state["vocabulary_training_type"] = "Fiszki"
+
+                        st.rerun()
+
+                if st.button(
+                    "🔄 Rozpocznij quiz ponownie",
+                    type="primary",
+                    use_container_width=True,
+                ):
+
+                    reset_vocabulary_training(
+                        vocabulary_words,
+                        st.session_state["vocabulary_source"],
+                        st.session_state["vocabulary_category"],
+                        selected_language,
+                        st.session_state["vocabulary_topic"],
+                    )
+
+                    st.session_state["vocabulary_training_type"] = "Quiz"
+
+                    st.rerun()
 
 
 # ============================================================
-# OBSŁUGA ODSŁUCHIWANIA AUDIO
+# V1-V6 - POZOSTAŁE TRYBY
 # ============================================================
 
-if mode == "Odsłuchiwanie wymowy":
+else:
 
-    st.info(
-        "Wpisz słowo lub zdanie w wybranym języku. "
-        "Następnie przygotuj odtwarzacz, aby usłyszeć wymowę."
+    # --------------------------------------------------------
+    # DODATKOWE USTAWIENIA
+    # --------------------------------------------------------
+
+    selected_style = None
+    selected_explanation_type = None
+
+    if mode == "Naturalizacja tekstu":
+
+        selected_style = st.radio(
+            "Wybierz styl wypowiedzi:",
+            SUPPORTED_STYLES,
+            horizontal=True,
+        )
+
+    elif mode == "Wyjaśnienie słownictwa i gramatyki":
+
+        selected_explanation_type = st.radio(
+            "Co chcesz przeanalizować?",
+            EXPLANATION_TYPES,
+            horizontal=True,
+        )
+
+    # --------------------------------------------------------
+    # POLE TEKSTOWE
+    # --------------------------------------------------------
+
+    if mode == "Odsłuchiwanie wymowy":
+
+        text_limit = MAX_SPEECH_TEXT_LENGTH
+
+        text_placeholder = (
+            "Wpisz słowo lub zdanie, którego wymowę chcesz usłyszeć..."
+        )
+
+    else:
+
+        text_limit = MAX_TEXT_LENGTH
+
+        text_placeholder = (
+            "Wpisz tutaj tekst, który chcesz przeanalizować..."
+        )
+
+    user_text = st.text_area(
+        "Wpisz tekst:",
+        height=200,
+        max_chars=text_limit,
+        placeholder=text_placeholder,
     )
 
-    if st.button(
-        "🎧 Przygotuj wymowę",
-        type="primary",
-        use_container_width=True,
-    ):
+    character_count = len(user_text)
+
+    st.caption(
+        f"Liczba znaków: {character_count} / {text_limit}"
+    )
+
+    # --------------------------------------------------------
+    # OBSŁUGA PRZETWARZANIA TEKSTU
+    # --------------------------------------------------------
+
+    def process_text():
+        """Uruchamia wybraną funkcję Lingua AI."""
 
         cleaned_text = user_text.strip()
 
         if not cleaned_text:
-            st.warning(
-                "Najpierw wpisz tekst, którego wymowę chcesz usłyszeć."
+            st.warning("Najpierw wpisz tekst.")
+            return
+
+        try:
+
+            with st.spinner("Lingua AI analizuje tekst..."):
+
+                if mode == "Tłumaczenie":
+
+                    result = translate_text(
+                        cleaned_text,
+                        target_language,
+                    )
+
+                elif mode == "Korekta tekstu":
+
+                    result = correct_text(
+                        cleaned_text,
+                        target_language,
+                    )
+
+                elif mode == "Naturalizacja tekstu":
+
+                    result = naturalize_text(
+                        cleaned_text,
+                        target_language,
+                        selected_style,
+                    )
+
+                elif mode == "Wyjaśnienie słownictwa i gramatyki":
+
+                    result = explain_language(
+                        cleaned_text,
+                        target_language,
+                        selected_explanation_type,
+                    )
+
+                else:
+
+                    st.error("Nieznany tryb pracy.")
+                    return
+
+            st.session_state["last_result"] = result
+            st.session_state["last_mode"] = mode
+
+            logger.info(
+                "Operacja zakończona pomyślnie: %s",
+                mode,
             )
 
-        else:
-            try:
-                speech_html = get_speech_player_html(
-                    cleaned_text,
-                    selected_language,
+        except ValueError as error:
+
+            logger.warning(
+                "Błąd walidacji danych: %s",
+                error,
+            )
+
+            st.warning(str(error))
+
+        except LinguaAIError as error:
+
+            logger.error(
+                "Błąd Lingua AI: %s",
+                error,
+            )
+
+            st.error(str(error))
+
+        except Exception:
+
+            logger.exception(
+                "Nieoczekiwany błąd aplikacji."
+            )
+
+            st.error(
+                "Wystąpił nieoczekiwany błąd. Spróbuj ponownie."
+            )
+
+    # --------------------------------------------------------
+    # OBSŁUGA ODSŁUCHIWANIA AUDIO
+    # --------------------------------------------------------
+
+    if mode == "Odsłuchiwanie wymowy":
+
+        st.info(
+            "Wpisz słowo lub zdanie w wybranym języku. "
+            "Następnie przygotuj odtwarzacz."
+        )
+
+        if st.button(
+            "🎧 Przygotuj wymowę",
+            type="primary",
+            use_container_width=True,
+        ):
+
+            cleaned_text = user_text.strip()
+
+            if not cleaned_text:
+
+                st.warning(
+                    "Najpierw wpisz tekst, którego wymowę chcesz usłyszeć."
                 )
 
-                st.session_state["speech_html"] = speech_html
-                st.session_state["speech_text"] = cleaned_text
-                st.session_state["speech_language"] = selected_language
+            else:
 
-                logger.info(
-                    "Przygotowano odtwarzacz wymowy: %s",
-                    selected_language,
-                )
+                try:
 
-            except ValueError as error:
-                logger.warning(
-                    "Błąd przygotowania odtwarzacza: %s",
-                    error,
-                )
-                st.warning(str(error))
+                    speech_html = get_speech_player_html(
+                        cleaned_text,
+                        selected_language,
+                    )
 
-            except Exception:
-                logger.exception(
-                    "Nieoczekiwany błąd odtwarzacza audio."
-                )
-                st.error(
-                    "Nie udało się przygotować odtwarzacza. "
-                    "Spróbuj ponownie."
-                )
+                    st.session_state["speech_html"] = speech_html
+                    st.session_state["speech_text"] = cleaned_text
+                    st.session_state["speech_language"] = selected_language
 
-    # Wyświetlenie odtwarzacza tylko wtedy,
-    # gdy tekst i język odpowiadają aktualnym ustawieniom.
+                    logger.info(
+                        "Przygotowano odtwarzacz wymowy: %s",
+                        selected_language,
+                    )
+
+                except ValueError as error:
+
+                    logger.warning(
+                        "Błąd przygotowania odtwarzacza: %s",
+                        error,
+                    )
+
+                    st.warning(str(error))
+
+                except Exception:
+
+                    logger.exception(
+                        "Nieoczekiwany błąd odtwarzacza audio."
+                    )
+
+                    st.error(
+                        "Nie udało się przygotować odtwarzacza. "
+                        "Spróbuj ponownie."
+                    )
+
+        if (
+            st.session_state.get("speech_html")
+            and st.session_state.get("speech_text") == user_text.strip()
+            and st.session_state.get("speech_language") == selected_language
+        ):
+
+            st.divider()
+
+            st.subheader("Odtwarzacz wymowy")
+
+            st.iframe(
+                st.session_state["speech_html"],
+                height=260,
+            )
+
+    else:
+
+        if st.button(
+            "🚀 Przetwórz tekst",
+            type="primary",
+            use_container_width=True,
+        ):
+
+            process_text()
+
+    # --------------------------------------------------------
+    # WYŚWIETLANIE WYNIKU
+    # --------------------------------------------------------
 
     if (
-        st.session_state.get("speech_html")
-        and st.session_state.get("speech_text") == user_text.strip()
-        and st.session_state.get("speech_language") == selected_language
+        st.session_state.get("last_result") is not None
+        and st.session_state.get("last_mode") == mode
+        and mode != "Odsłuchiwanie wymowy"
     ):
 
         st.divider()
-        st.subheader("Odtwarzacz wymowy")
 
-        st.iframe(
-            st.session_state["speech_html"],
-            height=260,
-)
+        st.subheader("Wynik")
 
+        last_mode = st.session_state.get("last_mode", "")
 
-# ============================================================
-# PRZYCISK URUCHAMIAJĄCY PRZETWARZANIE
-# ============================================================
+        st.caption(f"Tryb: {last_mode}")
 
-else:
+        st.markdown(
+            st.session_state["last_result"]
+        )
 
-    if st.button(
-        "🚀 Przetwórz tekst",
-        type="primary",
-        use_container_width=True,
-    ):
-        process_text()
-
-
-# ============================================================
-# WYŚWIETLANIE WYNIKU
-# ============================================================
-
-if (
-    st.session_state.get("last_result")
-    and st.session_state.get("last_mode") == mode
-    and mode != "Odsłuchiwanie wymowy"
-):
-
-    st.divider()
-
-    st.subheader("Wynik")
-
-    last_mode = st.session_state.get("last_mode", "")
-
-    st.caption(f"Tryb: {last_mode}")
-
-    st.markdown(
-        st.session_state["last_result"]
-    )
-
-    st.text_area(
-        "Tekst do skopiowania:",
-        value=st.session_state["last_result"],
-        height=180,
-    )
+        st.text_area(
+            "Tekst do skopiowania:",
+            value=st.session_state["last_result"],
+            height=180,
+        )
 
 
 # ============================================================
@@ -348,7 +1118,8 @@ if (
 st.divider()
 
 st.caption(
-    "Lingua AI V6.0 | Asystent nauki języków obcych"
+    "Lingua AI V7.0 | Asystent nauki języków obcych"
 )
+
 
 
