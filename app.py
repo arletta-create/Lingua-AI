@@ -29,6 +29,15 @@ from services.vocabulary import (
     MAX_WORD_COUNT,
 )
 
+from services.conversation import (
+    CONVERSATION_SCENARIOS,
+    CONVERSATION_LEVELS,
+    MAX_CONVERSATION_MESSAGES,
+    start_conversation,
+    continue_conversation,
+    get_conversation_hint,
+)
+
 
 # ============================================================
 # KONFIGURACJA LOGOWANIA
@@ -314,6 +323,7 @@ mode = st.radio(
         "Wyjaśnienie słownictwa i gramatyki",
         "Odsłuchiwanie wymowy",
         "Trening słownictwa",
+        "Trening konwersacji",
     ],
     horizontal=False,
 )
@@ -332,10 +342,240 @@ target_language = SUPPORTED_LANGUAGES[selected_language]
 
 
 # ============================================================
+# V8.0 - TRENING KONWERSACJI
+# ============================================================
+
+if mode == "Trening konwersacji":
+
+    st.divider()
+    st.header("🗣️ Trening konwersacji")
+    st.write(
+        "Ćwicz rozmowę w wybranym języku, odgrywaj scenki z życia "
+        "codziennego i otrzymuj pomoc od AI."
+    )
+
+    # Dane rozmowy są przechowywane wyłącznie w bieżącej sesji.
+    conversation_defaults = {
+        "conversation_history": [],
+        "conversation_language": None,
+        "conversation_scenario": None,
+        "conversation_level": None,
+        "conversation_corrections": True,
+        "conversation_hint": None,
+        "conversation_speech_html": None,
+        "conversation_speech_index": None,
+    }
+
+    for key, value in conversation_defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = value
+
+    conversation_active = bool(st.session_state["conversation_history"])
+
+    selected_scenario = st.selectbox(
+        "Wybierz scenkę:",
+        list(CONVERSATION_SCENARIOS.keys()),
+        disabled=conversation_active,
+        key="conversation_scenario_choice",
+    )
+
+    selected_level = st.selectbox(
+        "Wybierz poziom zaawansowania:",
+        list(CONVERSATION_LEVELS.keys()),
+        disabled=conversation_active,
+        key="conversation_level_choice",
+    )
+
+    corrections_enabled = st.checkbox(
+        "Pokazuj korektę moich błędów",
+        value=True,
+        disabled=conversation_active,
+        key="conversation_corrections_choice",
+    )
+
+    if not conversation_active:
+        st.caption(
+            "Wybierz język powyżej, scenkę i poziom, a następnie rozpocznij rozmowę."
+        )
+
+        if st.button(
+            "🚀 Rozpocznij rozmowę",
+            type="primary",
+            use_container_width=True,
+        ):
+            try:
+                with st.spinner("AI przygotowuje rozmowę..."):
+                    first_reply = start_conversation(
+                        target_language=target_language,
+                        scenario=selected_scenario,
+                        level=selected_level,
+                        corrections_enabled=corrections_enabled,
+                    )
+
+                st.session_state["conversation_history"] = [
+                    {"role": "assistant", "content": first_reply}
+                ]
+                st.session_state["conversation_language"] = selected_language
+                st.session_state["conversation_scenario"] = selected_scenario
+                st.session_state["conversation_level"] = selected_level
+                st.session_state["conversation_corrections"] = corrections_enabled
+                st.session_state["conversation_hint"] = None
+                st.session_state["conversation_speech_html"] = None
+                st.session_state["conversation_speech_index"] = None
+
+                logger.info(
+                    "Rozpoczęto konwersację: język=%s, scenka=%s, poziom=%s",
+                    selected_language,
+                    selected_scenario,
+                    selected_level,
+                )
+                st.rerun()
+
+            except LinguaAIError as error:
+                st.error(str(error))
+                logger.warning("Błąd rozpoczęcia konwersacji: %s", error)
+
+            except Exception:
+                logger.exception("Nieoczekiwany błąd rozpoczęcia konwersacji.")
+                st.error("Nie udało się rozpocząć rozmowy. Spróbuj ponownie.")
+
+    else:
+        active_language_label = st.session_state["conversation_language"]
+        active_language = SUPPORTED_LANGUAGES[active_language_label]
+        active_scenario = st.session_state["conversation_scenario"]
+        active_level = st.session_state["conversation_level"]
+        active_corrections = st.session_state["conversation_corrections"]
+
+        st.caption(
+            f"Język: {active_language_label} · "
+            f"Scenka: {active_scenario} · Poziom: {active_level}"
+        )
+
+        if st.button("🔄 Rozpocznij nową rozmowę", use_container_width=True):
+            st.session_state["conversation_history"] = []
+            st.session_state["conversation_language"] = None
+            st.session_state["conversation_scenario"] = None
+            st.session_state["conversation_level"] = None
+            st.session_state["conversation_hint"] = None
+            st.session_state["conversation_speech_html"] = None
+            st.session_state["conversation_speech_index"] = None
+            st.rerun()
+
+        st.divider()
+        st.subheader("💬 Twoja rozmowa")
+
+        for message_index, chat_message in enumerate(
+            st.session_state["conversation_history"]
+        ):
+            with st.chat_message(chat_message["role"]):
+                st.markdown(chat_message["content"])
+
+                if chat_message["role"] == "assistant":
+                    if len(chat_message["content"]) <= MAX_SPEECH_TEXT_LENGTH:
+                        if st.button(
+                            "🔊 Odsłuchaj odpowiedź",
+                            key=f"conversation_speech_{message_index}",
+                        ):
+                            try:
+                                st.session_state["conversation_speech_html"] = (
+                                    get_speech_player_html(
+                                        chat_message["content"],
+                                        active_language_label,
+                                    )
+                                )
+                                st.session_state["conversation_speech_index"] = (
+                                    message_index
+                                )
+                            except ValueError as error:
+                                st.warning(str(error))
+
+                        if (
+                            st.session_state.get("conversation_speech_index")
+                            == message_index
+                            and st.session_state.get("conversation_speech_html")
+                        ):
+                            st.iframe(
+                                st.session_state["conversation_speech_html"],
+                                height=260,
+                            )
+                    else:
+                        st.caption(
+                            "Ta odpowiedź jest zbyt długa do odtworzenia w całości."
+                        )
+
+        if st.button(
+            "💡 Podpowiedź do następnej odpowiedzi",
+            use_container_width=True,
+        ):
+            try:
+                with st.spinner("AI przygotowuje podpowiedź..."):
+                    hint = get_conversation_hint(
+                        target_language=active_language,
+                        scenario=active_scenario,
+                        conversation_history=st.session_state["conversation_history"],
+                        level=active_level,
+                    )
+                st.session_state["conversation_hint"] = hint
+            except LinguaAIError as error:
+                st.error(str(error))
+            except Exception:
+                logger.exception("Nie udało się przygotować podpowiedzi.")
+                st.error("Nie udało się przygotować podpowiedzi. Spróbuj ponownie.")
+
+        if st.session_state.get("conversation_hint"):
+            st.info(st.session_state["conversation_hint"])
+
+        if len(st.session_state["conversation_history"]) >= MAX_CONVERSATION_MESSAGES:
+            st.warning(
+                "Ta rozmowa osiągnęła limit długości. Rozpocznij nową rozmowę, "
+                "aby kontynuować naukę."
+            )
+        else:
+            user_message = st.chat_input(
+                "Napisz swoją odpowiedź...",
+                max_chars=2000,
+                key="conversation_chat_input",
+            )
+
+            if user_message:
+                try:
+                    with st.spinner("AI przygotowuje odpowiedź..."):
+                        ai_reply = continue_conversation(
+                            user_message=user_message,
+                            conversation_history=st.session_state[
+                                "conversation_history"
+                            ],
+                            target_language=active_language,
+                            scenario=active_scenario,
+                            level=active_level,
+                            corrections_enabled=active_corrections,
+                        )
+
+                    st.session_state["conversation_history"].append(
+                        {"role": "user", "content": user_message}
+                    )
+                    st.session_state["conversation_history"].append(
+                        {"role": "assistant", "content": ai_reply}
+                    )
+                    st.session_state["conversation_hint"] = None
+                    st.session_state["conversation_speech_html"] = None
+                    st.session_state["conversation_speech_index"] = None
+                    st.rerun()
+
+                except LinguaAIError as error:
+                    st.error(str(error))
+                    logger.warning("Błąd kontynuowania konwersacji: %s", error)
+
+                except Exception:
+                    logger.exception("Nieoczekiwany błąd podczas konwersacji.")
+                    st.error("Nie udało się uzyskać odpowiedzi. Spróbuj ponownie.")
+
+
+# ============================================================
 # V7.0 - TRENING SŁOWNICTWA
 # ============================================================
 
-if mode == "Trening słownictwa":
+elif mode == "Trening słownictwa":
 
     initialize_vocabulary_state()
 
