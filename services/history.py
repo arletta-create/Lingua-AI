@@ -162,3 +162,149 @@ def get_difficult_words(language=None):
             """).fetchall()
 
         return [dict(row) for row in rows]
+
+
+def get_learning_statistics(language=None):
+    """Pobiera ogólne statystyki nauki."""
+
+    initialize_database()
+
+    with get_connection() as connection:
+        if language:
+            row = connection.execute("""
+                SELECT
+                    COUNT(*) AS total_activities,
+                    COUNT(score_percentage) AS scored_activities,
+                    COALESCE(SUM(correct_count), 0) AS correct_answers,
+                    COALESCE(SUM(total_count), 0) AS total_answers,
+                    AVG(score_percentage) AS average_score
+                FROM learning_history
+                WHERE language = ?
+            """, (language,)).fetchone()
+        else:
+            row = connection.execute("""
+                SELECT
+                    COUNT(*) AS total_activities,
+                    COUNT(score_percentage) AS scored_activities,
+                    COALESCE(SUM(correct_count), 0) AS correct_answers,
+                    COALESCE(SUM(total_count), 0) AS total_answers,
+                    AVG(score_percentage) AS average_score
+                FROM learning_history
+            """).fetchone()
+
+        statistics = dict(row)
+
+        statistics["average_score"] = (
+            round(statistics["average_score"], 1)
+            if statistics["average_score"] is not None
+            else 0
+        )
+
+        statistics["accuracy"] = (
+            round(
+                statistics["correct_answers"]
+                / statistics["total_answers"] * 100,
+                1,
+            )
+            if statistics["total_answers"] > 0
+            else 0
+        )
+
+        return statistics
+
+
+def get_learning_statistics_by_type(language=None):
+    """Pobiera statystyki z podziałem na rodzaje treningów."""
+
+    initialize_database()
+
+    with get_connection() as connection:
+        if language:
+            rows = connection.execute("""
+                SELECT
+                    activity_type,
+                    COUNT(*) AS total_activities,
+                    COUNT(score_percentage) AS scored_activities,
+                    COALESCE(SUM(correct_count), 0) AS correct_answers,
+                    COALESCE(SUM(total_count), 0) AS total_answers,
+                    AVG(score_percentage) AS average_score
+                FROM learning_history
+                WHERE language = ?
+                GROUP BY activity_type
+                ORDER BY total_activities DESC
+            """, (language,)).fetchall()
+        else:
+            rows = connection.execute("""
+                SELECT
+                    activity_type,
+                    COUNT(*) AS total_activities,
+                    COUNT(score_percentage) AS scored_activities,
+                    COALESCE(SUM(correct_count), 0) AS correct_answers,
+                    COALESCE(SUM(total_count), 0) AS total_answers,
+                    AVG(score_percentage) AS average_score
+                FROM learning_history
+                GROUP BY activity_type
+                ORDER BY total_activities DESC
+            """).fetchall()
+
+        results = []
+
+        for row in rows:
+            statistics = dict(row)
+
+            statistics["average_score"] = (
+                round(statistics["average_score"], 1)
+                if statistics["average_score"] is not None
+                else 0
+            )
+
+            statistics["accuracy"] = (
+                round(
+                    statistics["correct_answers"]
+                    / statistics["total_answers"] * 100,
+                    1,
+                )
+                if statistics["total_answers"] > 0
+                else 0
+            )
+
+            results.append(statistics)
+
+        return results
+
+def get_learning_progress(language=None, activity_type=None):
+    """Pobiera wyniki treningów w kolejności chronologicznej."""
+
+    initialize_database()
+
+    conditions = ["score_percentage IS NOT NULL"]
+    parameters = []
+
+    if language:
+        conditions.append("language = ?")
+        parameters.append(language)
+
+    if activity_type:
+        conditions.append("activity_type = ?")
+        parameters.append(activity_type)
+
+    where_clause = " AND ".join(conditions)
+
+    with get_connection() as connection:
+        rows = connection.execute(f"""
+            SELECT
+                id,
+                activity_type,
+                language,
+                level,
+                topic,
+                correct_count,
+                total_count,
+                score_percentage,
+                completed_at
+            FROM learning_history
+            WHERE {where_clause}
+            ORDER BY completed_at ASC, id ASC
+        """, parameters).fetchall()
+
+        return [dict(row) for row in rows]
