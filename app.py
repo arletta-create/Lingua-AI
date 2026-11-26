@@ -2,7 +2,11 @@
 import logging
 import random
 from pathlib import Path
-
+from services.history import (
+    initialize_database,
+    save_learning_activity,
+    save_difficult_word,
+)
 import streamlit as st
 
 from services.translator import (
@@ -165,6 +169,12 @@ def initialize_vocabulary_state():
 
 
 def reset_vocabulary_training(words, source, category, language, topic=None):
+    from datetime import datetime, timezone
+
+    st.session_state["vocabulary_started_at"] = (
+        datetime.now(timezone.utc).isoformat()
+    )
+    st.session_state["vocabulary_history_saved"] = False
     st.session_state["vocabulary_words"] = words
     st.session_state["vocabulary_index"] = 0
     st.session_state["vocabulary_source"] = source
@@ -280,6 +290,8 @@ def initialize_grammar_state():
         "grammar_topic": None,
         "grammar_type": None,
         "grammar_source": None,
+        "grammar_started_at": None,
+        "grammar_history_saved": False,
     }
 
     for key, value in defaults.items():
@@ -306,6 +318,13 @@ def reset_grammar_training(
     st.session_state["grammar_topic"] = topic
     st.session_state["grammar_type"] = exercise_type
     st.session_state["grammar_source"] = source
+
+    from datetime import datetime, timezone
+
+    st.session_state["grammar_started_at"] = (
+    datetime.now(timezone.utc).isoformat()
+    )
+    st.session_state["grammar_history_saved"] = False
 
 
 def end_grammar_training():
@@ -363,6 +382,8 @@ st.set_page_config(
     page_icon="🌍",
     layout="centered",
 )
+
+initialize_database()
 
 st.title("🌍 Lingua AI")
 st.subheader("Twój osobisty asystent nauki języków obcych")
@@ -555,7 +576,7 @@ if mode == "Trening gramatyki":
         ):
             end_grammar_training()
             st.rerun()
-            
+
         exercises = st.session_state["grammar_exercises"]
         index = st.session_state["grammar_index"]
 
@@ -672,6 +693,34 @@ if mode == "Trening gramatyki":
             total = len(exercises)
             percentage = round(score / total * 100) if total else 0
 
+            if not st.session_state["grammar_history_saved"]:
+                from datetime import datetime, timezone
+
+                completed_at = datetime.now(timezone.utc).isoformat()
+
+                save_learning_activity(
+                    activity_type="grammar_training",
+                    language=st.session_state["grammar_language"],
+                    level=st.session_state["grammar_level"],
+                    topic=st.session_state["grammar_topic"],
+                    started_at=(
+                        st.session_state["grammar_started_at"]
+                        or completed_at
+                    ),
+                    completed_at=completed_at,
+                    correct_count=score,
+                    total_count=total,
+                    score_percentage=percentage,
+                    details={
+                        "exercise_type": st.session_state["grammar_type"],
+                        "source": st.session_state["grammar_source"],
+                        "answered": st.session_state["grammar_answered"],
+                        "wrong_answers": st.session_state["grammar_wrong"],
+                    },
+                )
+
+                st.session_state["grammar_history_saved"] = True
+
             st.divider()
             st.subheader("🏆 Podsumowanie treningu")
 
@@ -745,6 +794,9 @@ elif mode == "Trening konwersacji":
         "conversation_hint": None,
         "conversation_speech_html": None,
         "conversation_speech_index": None,
+        "conversation_started_at": None,
+        "conversation_history_saved": False,
+        "conversation_completed_at": None,
     }
 
     for key, value in conversation_defaults.items():
@@ -798,6 +850,13 @@ elif mode == "Trening konwersacji":
                 st.session_state["conversation_history"] = [
                     {"role": "assistant", "content": first_reply}
                 ]
+                from datetime import datetime, timezone
+
+                st.session_state["conversation_started_at"] = (
+                datetime.now(timezone.utc).isoformat()
+                )
+                st.session_state["conversation_history_saved"] = False
+                st.session_state["conversation_completed_at"] = None
                 st.session_state["conversation_language"] = selected_language
                 st.session_state["conversation_scenario"] = selected_scenario
                 st.session_state["conversation_level"] = selected_level
@@ -836,6 +895,37 @@ elif mode == "Trening konwersacji":
         )
 
         if st.button("🔄 Rozpocznij nową rozmowę", use_container_width=True):
+            
+            if (
+                st.session_state["conversation_history"]
+                and not st.session_state.get("conversation_history_saved", False)
+            ):
+                from datetime import datetime, timezone
+
+                completed_at = datetime.now(timezone.utc).isoformat()
+                history = st.session_state["conversation_history"]
+
+                save_learning_activity(
+                    activity_type="conversation",
+                    language=st.session_state.get("conversation_language"),
+                    level=st.session_state.get("conversation_level"),
+                    scenario=st.session_state.get("conversation_scenario"),
+                    started_at=(
+                        st.session_state.get("conversation_started_at")
+                        or completed_at
+                    ),
+                    completed_at=completed_at,
+                    details={
+                        "message_count": len(history),
+                        "corrections_enabled": st.session_state.get(
+                            "conversation_corrections"
+                        ),
+                        "messages": history,
+                    },
+                )
+
+                st.session_state["conversation_history_saved"] = True
+            
             st.session_state["conversation_history"] = []
             st.session_state["conversation_language"] = None
             st.session_state["conversation_scenario"] = None
@@ -857,7 +947,15 @@ elif mode == "Trening konwersacji":
 
                 if chat_message["role"] == "assistant":
 
-                    if len(chat_message["content"]) <= MAX_SPEECH_TEXT_LENGTH:
+                    # Oddziel dialog od korekty językowej
+                    speech_text = chat_message["content"].split(
+                        "📝 Korekta:", 1
+                    )[0].strip()
+
+                    if (
+                        speech_text
+                        and len(speech_text) <= MAX_SPEECH_TEXT_LENGTH
+                    ):
 
                         if st.button(
                             "🔊 Odsłuchaj odpowiedź",
@@ -866,7 +964,7 @@ elif mode == "Trening konwersacji":
                             try:
                                 st.session_state["conversation_speech_html"] = (
                                     get_speech_player_html(
-                                        chat_message["content"],
+                                        speech_text,
                                         active_language_label,
                                     )
                                 )
@@ -1321,6 +1419,46 @@ elif mode == "Trening słownictwa":
                             st.rerun()
 
             if st.session_state["vocabulary_quiz_finished"]:
+
+                if not st.session_state.get("vocabulary_history_saved", False):
+                    from datetime import datetime, timezone
+
+                    score = st.session_state["vocabulary_quiz_score"]
+                    total = len(st.session_state["vocabulary_words"])
+                    percentage = round(score / total * 100) if total else 0
+
+                    completed_at = datetime.now(timezone.utc).isoformat()
+                    started_at = st.session_state.get(
+                        "vocabulary_started_at"
+                    ) or completed_at
+
+                    language = st.session_state.get("vocabulary_language")
+
+                    wrong_words = st.session_state.get(
+                        "vocabulary_quiz_wrong", []
+                    )
+
+                    save_learning_activity(
+                        activity_type="vocabulary_quiz",
+                        language=language,
+                        started_at=started_at,
+                        completed_at=completed_at,
+                        topic=st.session_state.get("vocabulary_topic"),
+                        correct_count=score,
+                        total_count=total,
+                        score_percentage=percentage,
+                        details={
+                            "category": st.session_state.get("vocabulary_category"),
+                            "source": st.session_state.get("vocabulary_source"),
+                            "training_type": st.session_state.get("vocabulary_training_type"),
+                            "wrong_words": wrong_words,
+                        },
+                    )
+
+                    for item in wrong_words:
+                        save_difficult_word(language, item["word"])
+
+                    st.session_state["vocabulary_history_saved"] = True
 
                 score = st.session_state["vocabulary_quiz_score"]
                 total = len(vocabulary_words)
