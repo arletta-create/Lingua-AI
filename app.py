@@ -2,11 +2,22 @@
 import logging
 import random
 from pathlib import Path
+import pandas as pd
+import plotly.graph_objects as go
+from datetime import datetime
+
+
 from services.history import (
     initialize_database,
     save_learning_activity,
     save_difficult_word,
+    get_learning_history,
+    get_learning_statistics,
+    get_learning_statistics_by_type,
+    get_learning_progress,
+    get_difficult_words,
 )
+
 import streamlit as st
 
 from services.translator import (
@@ -411,6 +422,7 @@ mode = st.radio(
         "Trening słownictwa",
         "Trening konwersacji",
         "Trening gramatyki",
+        "Moje postępy",
     ],
     horizontal=False,
 )
@@ -769,6 +781,161 @@ if mode == "Trening gramatyki":
                 st.session_state["grammar_feedback"] = None
                 st.session_state["grammar_current_hint"] = None
                 st.rerun()
+
+
+elif mode == "Moje postępy":
+    st.divider()
+    st.header("📊 Moje postępy")
+
+    statistics = get_learning_statistics(selected_language)
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        st.metric(
+            "Wykonane treningi",
+            statistics["total_activities"],
+        )
+
+    with col2:
+        st.metric(
+            "Poprawne odpowiedzi",
+            f'{statistics["correct_answers"]}/{statistics["total_answers"]}',
+        )
+
+    with col3:
+        st.metric(
+            "Skuteczność",
+            f'{statistics["accuracy"]}%',
+        )
+
+    st.divider()
+
+    st.subheader("📈 Postępy w czasie")
+
+    progress = get_learning_progress(selected_language)
+
+    if progress:
+        
+        chart_labels = []
+        chart_values = []
+        chart_colors = []
+
+        for index, item in enumerate(progress):
+            completed_at = datetime.fromisoformat(
+                item["completed_at"]
+            )
+
+            chart_labels.append(
+                f"Trening {index + 1} — "
+                f"{completed_at.strftime('%d.%m.%Y')}"
+            )
+
+            score = item["score_percentage"]
+            chart_values.append(score)
+
+            if score >= 80:
+                chart_colors.append("#16A34A")
+            elif score >= 50:
+                chart_colors.append("#E0A126")
+            else:
+                chart_colors.append("#DC4545")
+
+        fig = go.Figure(
+            go.Bar(
+                x=chart_values,
+                y=chart_labels,
+                orientation="h",
+                marker_color=chart_colors,
+                text=[f"{score:.1f}%" for score in chart_values],
+                textposition="outside",
+                textfont=dict(size=14),
+                cliponaxis=False,
+            )
+        )
+
+        fig.update_layout(
+            height=max(350, len(progress) * 65),
+            xaxis=dict(
+                title="Wynik treningu",
+                range=[0, 115],
+                ticksuffix="%",
+            ),
+            yaxis=dict(
+                title="",
+                autorange="reversed",
+                automargin=True,
+                tickfont=dict(size=13),
+            ),
+            margin=dict(l=30, r=70, t=25, b=55),
+            showlegend=False,
+            plot_bgcolor="rgba(0,0,0,0)",
+            paper_bgcolor="rgba(0,0,0,0)",
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+            config={"displayModeBar": False},
+        )
+
+        st.caption(
+            "Wykres pokazuje wyniki kolejnych treningów "
+            "słownictwa i gramatyki."
+        )
+    else:
+        st.info("Nie masz jeszcze wyników do wyświetlenia.")
+
+    st.subheader("📚 Statystyki według rodzaju treningu")
+
+    type_statistics = get_learning_statistics_by_type(
+        selected_language
+    )
+
+    activity_names = {
+        "vocabulary_quiz": "📖 Trening słownictwa",
+        "grammar_training": "📝 Trening gramatyki",
+        "conversation": "🗣️ Trening konwersacji",
+    }
+
+    if type_statistics:
+        for item in type_statistics:
+            activity_name = activity_names.get(
+                item["activity_type"],
+                item["activity_type"],
+            )
+
+            st.markdown(f"**{activity_name}**")
+
+            col1, col2, col3 = st.columns(3)
+
+            with col1:
+                st.metric(
+                    "Liczba treningów",
+                    item["total_activities"],
+                )
+
+            with col2:
+                if item["total_answers"] > 0:
+                    st.metric(
+                        "Poprawne odpowiedzi",
+                        f'{item["correct_answers"]}/{item["total_answers"]}',
+                    )
+                else:
+                    st.metric("Poprawne odpowiedzi", "Brak punktacji")
+
+            with col3:
+                if item["scored_activities"] > 0:
+                    st.metric(
+                        "Średni wynik",
+                        f'{item["average_score"]}%',
+                    )
+                else:
+                    st.metric("Średni wynik", "Brak punktacji")
+
+            st.divider()
+    else:
+        st.info("Nie masz jeszcze zapisanych treningów.")
 
 
 # ============================================================
