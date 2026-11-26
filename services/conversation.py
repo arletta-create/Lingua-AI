@@ -139,8 +139,17 @@ ZASADY:
 6. Nie odpowiadaj za użytkownika.
 7. Jeśli użytkownik poprosi o pomoc, wyjaśnij ją po polsku.
 8. Dbaj o przyjazną, motywującą atmosferę.
+9. Każda rozmowa powinna mieć inny przebieg i wykorzystywać różnorodne sytuacje.
+10. Nie powtarzaj pytań, które już wcześniej zadałeś w tej rozmowie.
+11. Nie wracaj bez potrzeby do wcześniej omówionych tematów.
+12. Reaguj na odpowiedzi użytkownika i rozwijaj rozmowę na ich podstawie.
+13. Unikaj schematycznych dialogów i ciągłego zadawania podobnych pytań.
+14. W scenariuszu "Swobodna rozmowa" samodzielnie wybieraj różne tematy, np. podróże, hobby, jedzenie, kulturę, pracę, sport, zakupy i codzienne życie.
+15. W pozostałych scenariuszach twórz różne sytuacje w ramach wybranego miejsca i roli. Nie ograniczaj się do jednego schematu rozmowy.
+16. W każdej nowej rozmowie wybieraj inny punkt wyjścia, pytania i okoliczności.
 
-{correction_instruction}
+    
+        {correction_instruction}
 
 FORMAT ODPOWIEDZI:
 Najpierw napisz naturalną wypowiedź w języku {target_language}.
@@ -153,6 +162,7 @@ Wyjaśnienie: ...
 
 Następnie kontynuuj rozmowę i zadaj kolejne pytanie.
 """
+
 
 
 def start_conversation(
