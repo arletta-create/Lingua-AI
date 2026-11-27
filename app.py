@@ -31,6 +31,7 @@ from services.profiles import (
 )
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from services.translator import (
     translate_text,
