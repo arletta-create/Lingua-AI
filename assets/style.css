@@ -1,0 +1,141 @@
+
+/* =========================================
+   LINGUA AI V12 – DARK PREMIUM THEME
+   ========================================= */
+
+:root {
+    --bg-main: #0b1020;
+    --bg-sidebar: #11182b;
+    --bg-card: #151f35;
+    --bg-card-hover: #1b2942;
+    --accent-purple: #8b5cf6;
+    --accent-turquoise: #2dd4bf;
+    --text-main: #f1f5f9;
+    --text-muted: #94a3b8;
+    --border-color: rgba(148, 163, 184, 0.15);
+}
+
+/* Główne tło */
+.stApp {
+    background: var(--bg-main);
+    color: var(--text-main);
+}
+
+/* Główna zawartość */
+.main .block-container {
+    padding-top: 2.5rem;
+    padding-bottom: 3rem;
+    max-width: 1400px;
+}
+
+/* Boczne menu */
+section[data-testid="stSidebar"] {
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-color);
+}
+
+section[data-testid="stSidebar"] > div {
+    padding-top: 2rem;
+}
+
+/* Teksty */
+h1, h2, h3, h4 {
+    color: var(--text-main) !important;
+    font-weight: 700;
+}
+
+p, label, .stMarkdown {
+    color: var(--text-main);
+}
+
+/* Opisy i tekst pomocniczy */
+.stCaption, small {
+    color: var(--text-muted) !important;
+}
+
+/* Przyciski */
+.stButton > button,
+.stFormSubmitButton > button {
+    background: linear-gradient(
+        135deg,
+        var(--accent-purple),
+        #6d4aff
+    );
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 0.55rem 1.2rem;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
+
+.stButton > button:hover,
+.stFormSubmitButton > button:hover {
+    background: linear-gradient(
+        135deg,
+        #9f75ff,
+        var(--accent-turquoise)
+    );
+    color: white;
+    border: none;
+    transform: translateY(-2px);
+}
+
+/* Pola tekstowe i listy wyboru */
+.stTextInput input,
+.stTextArea textarea,
+.stSelectbox div[data-baseweb="select"] {
+    background-color: var(--bg-card);
+    color: var(--text-main);
+    border-radius: 9px;
+}
+
+/* Tekst w polach wyboru */
+.stSelectbox div[data-baseweb="select"] * {
+    color: var(--text-main);
+}
+
+/* Rozwijana lista języków */
+div[data-baseweb="popover"],
+div[data-baseweb="menu"] {
+    background-color: var(--bg-card);
+}
+
+div[data-baseweb="popover"] li,
+div[data-baseweb="menu"] li {
+    color: var(--text-main) !important;
+}
+
+div[data-baseweb="popover"] li:hover,
+div[data-baseweb="menu"] li:hover {
+    background-color: var(--bg-card-hover);
+}
+
+/* Karty i kontenery */
+div[data-testid="stMetric"],
+div[data-testid="stExpander"] {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    padding: 12px;
+}
+
+/* Radio buttons */
+.stRadio label {
+    color: var(--text-main) !important;
+}
+
+/* Linie oddzielające */
+hr {
+    border-color: var(--border-color);
+}
+
+/* Komunikaty */
+div[data-testid="stAlert"] {
+    border-radius: 12px;
+}
+
+/* Ukrycie stopki Streamlit */
+footer {
+    visibility: hidden;
+}

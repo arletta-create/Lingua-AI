@@ -301,6 +301,7 @@ def answer_quiz(answer):
 # ============================================================
 
 def initialize_grammar_state():
+
     defaults = {
         "grammar_exercises": [],
         "grammar_index": 0,
@@ -404,8 +405,22 @@ def submit_grammar_answer(user_answer):
 st.set_page_config(
     page_title="Lingua AI",
     page_icon="🌍",
-    layout="centered",
+    layout="wide",
 )
+
+# Wczytywanie stylów aplikacji
+def load_css():
+    css_path = Path(__file__).parent / "assets" / "style.css"
+
+    if css_path.exists():
+        with open(css_path, encoding="utf-8") as file:
+            st.markdown(
+                f"<style>{file.read()}</style>",
+                unsafe_allow_html=True,
+            )
+
+
+load_css()
 
 initialize_profiles_database()
 initialize_database()
@@ -435,7 +450,7 @@ active_profile_name = next(
     if profile["id"] == st.session_state["active_profile_id"]
 )
 
-selected_profile_name = st.selectbox(
+selected_profile_name = st.sidebar.selectbox(
     "👤 Aktywny profil",
     options=list(profile_options.keys()),
     index=list(profile_options.keys()).index(active_profile_name),
@@ -534,28 +549,25 @@ if "openai_api_key" not in st.session_state:
     st.stop()
 
 else:
-    if st.button("Wyloguj się"):
+    if st.sidebar.button("Wyloguj się"):
         st.session_state.pop("openai_api_key", None)
         st.rerun()
 
-st.title("🌍 Lingua AI")
-st.subheader("Twój osobisty asystent nauki języków obcych")
 
-st.write(
-    "Tłumacz teksty, poprawiaj błędy, udoskonalaj wypowiedzi, "
-    "poznawaj gramatykę i słownictwo oraz ćwicz wymowę."
-)
 
-st.divider()
+# =========================================
+# LINGUA AI – EKRAN POWITALNY V12
+# =========================================
 
 
 # ============================================================
 # WYBÓR TRYBU PRACY
 # ============================================================
 
-mode = st.radio(
+mode = st.sidebar.radio(
     "Wybierz, co chcesz zrobić:",
     [
+        "Strona główna",
         "Tłumaczenie",
         "Korekta tekstu",
         "Naturalizacja tekstu",
@@ -568,15 +580,174 @@ mode = st.radio(
         "Cele i wyzwania",
     ],
     horizontal=False,
+    key="mode_selector",
 )
 
-selected_language = st.selectbox(
-    "Wybierz język:",
-    list(SUPPORTED_LANGUAGES.keys()),
+
+# =========================================
+# WSPÓLNY WYBÓR JĘZYKA DLA MODUŁÓW
+# =========================================
+
+selected_language = st.session_state.get(
+    "main_language_selector",
+    next(iter(SUPPORTED_LANGUAGES)),
 )
 
 target_language = SUPPORTED_LANGUAGES[selected_language]
 
+
+# =========================================
+# PULPIT GŁÓWNY V12
+# =========================================
+
+def navigate_to_mode(destination):
+    st.session_state["mode_selector"] = destination
+
+if mode == "Strona główna":
+    st.markdown(
+        f"""
+        <div style="
+            background: linear-gradient(120deg, #171d38, #29204f, #123b46);
+            border: 1px solid rgba(139, 92, 246, 0.35);
+            border-radius: 20px;
+            padding: 28px 32px;
+            margin-bottom: 28px;
+        ">
+            <div style="
+                color: #2dd4bf;
+                font-size: 12px;
+                font-weight: 700;
+                letter-spacing: 2px;
+                margin-bottom: 10px;
+            ">
+                LINGUA AI · YOUR LEARNING SPACE
+            </div>
+            <div style="
+                color: #f1f5f9;
+                font-size: 30px;
+                font-weight: 750;
+                margin-bottom: 10px;
+            ">
+                Witaj, {active_profile_name}! 👋
+            </div>
+            <div style="
+                color: #cbd5e1;
+                font-size: 15px;
+                margin-bottom: 18px;
+            ">
+                Rozwijaj swoje umiejętności językowe każdego dnia.
+                Małe kroki prowadzą do wielkich postępów.
+            </div>
+            <div style="
+                display: inline-block;
+                background: rgba(45, 212, 191, 0.12);
+                border: 1px solid rgba(45, 212, 191, 0.3);
+                color: #5eead4;
+                border-radius: 20px;
+                padding: 7px 14px;
+                font-size: 13px;
+            ">
+                🌍 Twoja codzienna przestrzeń nauki języków
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+    st.markdown("## 🚀 Twoja przestrzeń nauki")
+    st.write("Wybierz obszar, który chcesz dzisiaj rozwijać.")
+
+    cards = [
+        (
+            "🌍",
+            "Tłumaczenie",
+            "Tłumacz teksty i poznawaj naturalne zwroty.",
+            "Tłumaczenie",
+        ),
+        (
+            "✍️",
+            "Korekta tekstu",
+            "Poprawiaj błędy i rozwijaj poprawność językową.",
+            "Korekta tekstu",
+        ),
+        (
+            "💬",
+            "Naturalizacja",
+            "Sprawiaj, aby Twoje wypowiedzi brzmiały naturalnie.",
+            "Naturalizacja tekstu",
+        ),
+        (
+            "📚",
+            "Gramatyka",
+            "Ćwicz zasady gramatyczne i sprawdzaj swoją wiedzę.",
+            "Trening gramatyki",
+        ),
+        (
+            "🧠",
+            "Słownictwo",
+            "Poznawaj nowe słowa i utrwalaj ich znaczenie.",
+            "Trening słownictwa",
+        ),
+        (
+            "🗣️",
+            "Konwersacje",
+            "Rozmawiaj z AI i przełamuj barierę językową.",
+            "Trening konwersacji",
+        ),
+        (
+            "🎧",
+            "Wymowa",
+            "Słuchaj i ćwicz prawidłową wymowę.",
+            "Odsłuchiwanie wymowy",
+        ),
+        (
+            "📖",
+            "Wyjaśnienia",
+            "Poznawaj znaczenie słów i zagadnienia językowe.",
+            "Wyjaśnienie słownictwa i gramatyki",
+        ),
+        (
+            "📊",
+            "Moje postępy",
+            "Obserwuj swoje wyniki i historię nauki.",
+            "Moje postępy",
+        ),
+        (
+            "🎯",
+            "Cele i wyzwania",
+            "Realizuj cele i codzienne wyzwania.",
+            "Cele i wyzwania",
+        ),
+    ]
+
+    for i in range(0, len(cards), 2):
+
+        col1, col2 = st.columns(2)
+
+        for column, card in zip(
+            [col1, col2],
+            cards[i:i + 2],
+        ):
+
+            emoji, title, description, destination = card
+
+            with column:
+                with st.container(border=True):
+
+                    st.markdown(
+                        f"### {emoji} {title}"
+                    )
+
+                    st.write(description)
+
+                    st.button(
+                        "Otwórz moduł →",
+                        key=f"dashboard_{i}_{destination}",
+                        use_container_width=True,
+                        on_click=navigate_to_mode,
+                        args=(destination,),
+                    )
 
 # ============================================================
 # V9.0 - TRENING GRAMATYKI
@@ -585,6 +756,15 @@ target_language = SUPPORTED_LANGUAGES[selected_language]
 if mode == "Trening gramatyki":
 
     initialize_grammar_state()
+
+    # Wybór języka treningu gramatyki
+    selected_language = st.selectbox(
+        "🌍 Wybierz język gramatyki:",
+        list(SUPPORTED_LANGUAGES.keys()),
+        key="grammar_language_choice",
+    )
+
+    target_language = SUPPORTED_LANGUAGES[selected_language]
 
     st.divider()
     st.header("📖 Trening gramatyki")
@@ -1387,6 +1567,16 @@ elif mode == "Trening konwersacji":
 
     conversation_active = bool(st.session_state["conversation_history"])
 
+    # Wybór języka konwersacji
+    selected_language = st.selectbox(
+        "🌍 Wybierz język konwersacji:",
+        list(SUPPORTED_LANGUAGES.keys()),
+        key="conversation_language_choice",
+        disabled=conversation_active,
+    )
+
+    target_language = SUPPORTED_LANGUAGES[selected_language]
+
     selected_scenario = st.selectbox(
         "Wybierz scenkę:",
         list(CONVERSATION_SCENARIOS.keys()),
@@ -1652,6 +1842,16 @@ elif mode == "Trening konwersacji":
 elif mode == "Trening słownictwa":
 
     initialize_vocabulary_state()
+
+    st.markdown("### 🌍 Język nauki")
+
+    selected_language = st.selectbox(
+        "Wybierz język:",
+        list(SUPPORTED_LANGUAGES.keys()),
+        key="main_language_selector",
+    )
+
+    target_language = SUPPORTED_LANGUAGES[selected_language]
 
     st.divider()
     st.header("📚 Trening słownictwa")
@@ -2128,10 +2328,56 @@ elif mode == "Trening słownictwa":
 # V1-V6 - POZOSTAŁE TRYBY
 # ============================================================
 
-else:
+elif mode in [
+    "Tłumaczenie",
+    "Korekta tekstu",
+    "Naturalizacja tekstu",
+    "Wyjaśnienie słownictwa i gramatyki",
+    "Odsłuchiwanie wymowy",
+]:
+
+
+# =========================================
+# WYBÓR JĘZYKA NAUKI V12
+# =========================================
+
+    st.markdown(
+        """
+        <div style="
+            background: linear-gradient(120deg, #171d38, #25204f, #123344);
+            border: 1px solid rgba(139, 92, 246, 0.3);
+            border-radius: 16px;
+            padding: 16px 22px 8px 22px;
+            margin-bottom: 20px;
+        ">
+            <div style="
+                color: #2dd4bf;
+                font-size: 12px;
+                font-weight: 700;
+                letter-spacing: 1.5px;
+                margin-bottom: 5px;
+            ">
+                🌍 TWÓJ JĘZYK NAUKI
+            </div>
+            <div style="color: #f1f5f9; font-size: 14px;">
+                Wybierz język, którego chcesz się uczyć.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    selected_language = st.selectbox(
+        "Język nauki",
+        list(SUPPORTED_LANGUAGES.keys()),
+        key="main_language_selector",
+    )
+
+    target_language = SUPPORTED_LANGUAGES[selected_language]
 
     selected_style = None
     selected_explanation_type = None
+
 
     if mode == "Naturalizacja tekstu":
 
@@ -2157,22 +2403,32 @@ else:
         )
 
     else:
-
         text_limit = MAX_TEXT_LENGTH
         text_placeholder = (
             "Wpisz tutaj tekst, który chcesz przeanalizować..."
         )
+
+    # Osobne pola tekstowe dla każdego modułu
+    text_input_keys = {
+        "Tłumaczenie": "text_translation",
+        "Korekta tekstu": "text_correction",
+        "Naturalizacja tekstu": "text_naturalization",
+        "Wyjaśnienie słownictwa i gramatyki": "text_explanation",
+        "Odsłuchiwanie wymowy": "text_speech",
+    }
 
     user_text = st.text_area(
         "Wpisz tekst:",
         height=200,
         max_chars=text_limit,
         placeholder=text_placeholder,
+        key=text_input_keys[mode],
     )
 
     st.caption(
         f"Liczba znaków: {len(user_text)} / {text_limit}"
     )
+
 
     def process_text():
         cleaned_text = user_text.strip()
@@ -2314,38 +2570,29 @@ else:
                 st.session_state["speech_html"],
                 height=260,
             )
-
     else:
 
+        button_label = (
+            "🌍 Przetłumacz"
+            if mode == "Tłumaczenie"
+            else "✨ Wykonaj analizę"
+        )
+
         if st.button(
-            "🚀 Przetwórz tekst",
+            button_label,
             type="primary",
             use_container_width=True,
         ):
             process_text()
 
-    if (
-        st.session_state.get("last_result") is not None
-        and st.session_state.get("last_mode") == mode
-        and mode != "Odsłuchiwanie wymowy"
-    ):
+        if (
+            st.session_state.get("last_result")
+            and st.session_state.get("last_mode") == mode
+        ):
+            st.divider()
+            st.subheader("Wynik")
 
-        st.divider()
-        st.subheader("Wynik")
-
-        st.caption(
-            f"Tryb: {st.session_state.get('last_mode', '')}"
-        )
-
-        st.markdown(st.session_state["last_result"])
-
-        st.text_area(
-            "Tekst do skopiowania:",
-            value=st.session_state["last_result"],
-            height=180,
-        )
-
-
+            st.write(st.session_state["last_result"])
 # ============================================================
 # STOPKA
 # ============================================================
@@ -2353,8 +2600,7 @@ else:
 st.divider()
 
 st.caption(
-    "Lingua AI V9.0 | Asystent nauki języków obcych"
+    "Lingua AI V12.0 | Twoja przestrzeń do nauki języków obcych ✨"
 )
-
 
 
