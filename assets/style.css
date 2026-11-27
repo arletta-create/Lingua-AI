@@ -139,3 +139,46 @@ div[data-testid="stAlert"] {
 footer {
     visibility: hidden;
 }
+/* =========================================
+   V12 – poprawa widoczności pól wyboru
+   ========================================= */
+
+/* Pole wyboru profilu i języka */
+div[data-baseweb="select"] > div {
+    background-color: #1e293b !important;
+    border: 1px solid #475569 !important;
+    color: #f8fafc !important;
+}
+
+/* Wybrana wartość */
+div[data-baseweb="select"] input {
+    color: #f8fafc !important;
+}
+
+/* Tekst w polu wyboru */
+div[data-baseweb="select"] span {
+    color: #f8fafc !important;
+}
+
+/* Ikona rozwijania listy */
+div[data-baseweb="select"] svg {
+    fill: #cbd5e1 !important;
+}
+
+/* Lista rozwijanych opcji */
+div[data-baseweb="popover"],
+ul[data-baseweb="menu"] {
+    background-color: #1e293b !important;
+}
+
+/* Pojedyncze opcje */
+li[role="option"] {
+    background-color: #1e293b !important;
+    color: #f8fafc !important;
+}
+
+/* Opcja podświetlona kursorem */
+li[role="option"]:hover {
+    background-color: #334155 !important;
+    color: #ffffff !important;
+}
