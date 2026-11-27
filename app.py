@@ -1754,9 +1754,10 @@ elif mode == "Trening konwersacji":
                             == message_index
                             and st.session_state.get("conversation_speech_html")
                         ):
-                            st.iframe(
+                            components.html(
                                 st.session_state["conversation_speech_html"],
                                 height=260,
+                                scrolling=False,
                             )
 
         if st.button(
@@ -2034,9 +2035,10 @@ elif mode == "Trening słownictwa":
                 == current_word["word"]
             ):
 
-                st.iframe(
-                    st.session_state["vocabulary_speech_html"],
+                components.html(
+                    st.session_state["conversation_speech_html"],
                     height=260,
+                    scrolling=False,
                 )
 
             if st.button(
@@ -2567,9 +2569,10 @@ elif mode in [
             st.divider()
             st.subheader("Odtwarzacz wymowy")
 
-            st.iframe(
+            components.html(
                 st.session_state["speech_html"],
                 height=260,
+                scrolling=False,
             )
     else:
 
