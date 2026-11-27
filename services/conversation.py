@@ -169,6 +169,7 @@ def start_conversation(
     target_language: str,
     scenario: str,
     level: str,
+    profile_id: int,
     corrections_enabled: bool = True,
 ) -> str:
     """Rozpoczyna nową rozmowę i zwraca pierwszą wypowiedź AI."""
@@ -191,7 +192,11 @@ def start_conversation(
         },
     ]
 
-    return request_openai(messages, temperature=0.7)
+    return request_openai(
+    messages,
+    profile_id=profile_id,
+    temperature=0.7,
+    )
 
 
 def continue_conversation(
@@ -200,6 +205,7 @@ def continue_conversation(
     target_language: str,
     scenario: str,
     level: str,
+    profile_id: int,
     corrections_enabled: bool = True,
 ) -> str:
     """Kontynuuje rozmowę z AI."""
@@ -234,7 +240,11 @@ def continue_conversation(
 
     messages.append({"role": "user", "content": user_message})
 
-    return request_openai(messages, temperature=0.7)
+    return request_openai(
+    messages,
+    profile_id=profile_id,
+    temperature=0.7,
+    )
 
 
 def get_conversation_hint(
@@ -242,6 +252,7 @@ def get_conversation_hint(
     scenario: str,
     conversation_history: list[dict[str, str]],
     level: str,
+    profile_id: int,
 ) -> str:
     """Generuje podpowiedź, która pomaga użytkownikowi odpowiedzieć."""
 
@@ -298,4 +309,8 @@ Nie odpowiadaj za ucznia.
         }
     )
 
-    return request_openai(messages, temperature=0.5)
+    return request_openai(
+    messages,
+    profile_id=profile_id,
+    temperature=0.5,
+    )

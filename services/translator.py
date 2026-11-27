@@ -10,7 +10,7 @@ from openai import (
     APIError,
 )
 
-from config import get_settings
+
 
 
 # ============================================================
@@ -54,36 +54,36 @@ class LinguaAIError(Exception):
 # KLIENT OPENAI
 # ============================================================
 
-def get_client():
+
+
+def get_client(profile_id: int):
     """
-    Tworzy klienta OpenAI na podstawie ustawień aplikacji.
-    Klucz API jest pobierany przez get_settings().
+    Tworzy klienta OpenAI na podstawie klucza
+    przechowywanego w aktywnej sesji Streamlit.
     """
+
+    import streamlit as st
+
+    api_key = st.session_state.get("openai_api_key")
+
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise LinguaAIError(
+            "Nie jesteś zalogowany. "
+            "Wprowadź swój klucz OpenAI API na ekranie logowania."
+        )
 
     try:
-        settings = get_settings()
-        api_key = settings.get("openai_api_key")
-
-        if not isinstance(api_key, str) or not api_key.strip():
-            raise LinguaAIError(
-                "Brakuje klucza API OpenAI. "
-                "Sprawdź plik .env."
-            )
-
         return OpenAI(
             api_key=api_key.strip(),
             timeout=30.0,
             max_retries=2,
         )
 
-    except LinguaAIError:
-        raise
-
-    except (ValueError, KeyError, OSError) as error:
+    except Exception as error:
         raise LinguaAIError(
-            "Nie udało się wczytać konfiguracji aplikacji. "
-            "Sprawdź plik .env i ustawienia klucza API."
+            "Nie udało się utworzyć połączenia z OpenAI."
         ) from error
+
 
 
 # ============================================================
@@ -172,13 +172,17 @@ def extract_response_text(response) -> str:
 # CENTRALNA OBSŁUGA ZAPYTAŃ DO OPENAI
 # ============================================================
 
-def request_openai(messages, temperature=0.3) -> str:
+def request_openai(
+    messages,
+    profile_id: int,
+    temperature=0.3,
+) -> str:
     """
     Wysyła zapytanie do OpenAI i obsługuje błędy.
     """
 
     try:
-        client = get_client()
+        client = get_client(profile_id)
 
         response = client.chat.completions.create(
             model=MODEL_NAME,
@@ -247,6 +251,7 @@ def request_openai(messages, temperature=0.3) -> str:
 
 def translate_text(
     text: str,
+    profile_id: int,
     target_language: str = "English"
 ) -> str:
     """
@@ -277,7 +282,11 @@ def translate_text(
         },
     ]
 
-    return request_openai(messages, temperature=0.3)
+    return request_openai(
+    messages,
+    profile_id=profile_id,
+    temperature=0.3,
+    )
 
 
 # ============================================================
@@ -286,6 +295,7 @@ def translate_text(
 
 def correct_text(
     text: str,
+    profile_id: int,
     target_language: str = "English"
 ) -> str:
     """
@@ -320,8 +330,11 @@ def correct_text(
         },
     ]
 
-    return request_openai(messages, temperature=0.3)
-
+    return request_openai(
+    messages,
+    profile_id=profile_id,
+    temperature=0.3,
+    )
 
 # ============================================================
 # NATURALIZACJA TEKSTU
@@ -329,6 +342,7 @@ def correct_text(
 
 def naturalize_text(
     text: str,
+    profile_id: int,
     target_language: str = "English",
     style: str = "Neutralny"
 ) -> str:
@@ -384,7 +398,11 @@ def naturalize_text(
         },
     ]
 
-    return request_openai(messages, temperature=0.5)
+    return request_openai(
+    messages,
+    profile_id=profile_id,
+    temperature=0.5,
+    )
 
 
 # ============================================================
@@ -393,6 +411,7 @@ def naturalize_text(
 
 def explain_language(
     text: str,
+    profile_id: int,
     target_language: str = "English",
     explanation_type: str = "Słownictwo"
 ) -> str:
@@ -459,7 +478,11 @@ def explain_language(
         },
     ]
 
-    return request_openai(messages, temperature=0.4)
+    return request_openai(
+    messages,
+    profile_id=profile_id,
+    temperature=0.4,
+    )
 
 
 
