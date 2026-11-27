@@ -153,6 +153,7 @@ def _parse_vocabulary_response(response, expected_count):
 def generate_vocabulary_set(
     topic,
     target_language,
+    profile_id: int,
     count=DEFAULT_WORD_COUNT,
 ):
     """
@@ -224,6 +225,7 @@ Zwróć wyłącznie tablicę JSON zgodną z wymaganym formatem.
                 "content": user_prompt,
             },
         ],
+        profile_id=profile_id,
         temperature=0.4,
     )
 

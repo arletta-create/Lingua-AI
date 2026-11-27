@@ -4,8 +4,9 @@ import random
 from pathlib import Path
 import pandas as pd
 import plotly.graph_objects as go
+from openai import OpenAI, AuthenticationError
 from datetime import datetime
-
+from services.challenges import get_or_create_daily_challenge
 
 from services.history import (
     initialize_database,
@@ -16,6 +17,17 @@ from services.history import (
     get_learning_statistics_by_type,
     get_learning_progress,
     get_difficult_words,
+    get_learning_goals,
+    save_learning_goals,
+    get_daily_learning_progress,
+    complete_daily_challenge,
+)
+
+from services.profiles import (
+    initialize_profiles_database,
+    get_profiles,
+    create_profile,
+    get_profile,
 )
 
 import streamlit as st
@@ -388,13 +400,143 @@ def submit_grammar_answer(user_answer):
 # KONFIGURACJA STRONY
 # ============================================================
 
+
 st.set_page_config(
     page_title="Lingua AI",
     page_icon="🌍",
     layout="centered",
 )
 
+initialize_profiles_database()
 initialize_database()
+
+
+profiles = get_profiles()
+
+if not profiles:
+    st.error("Nie znaleziono żadnego profilu użytkownika.")
+    st.stop()
+
+profile_options = {
+    profile["display_name"]: profile["id"]
+    for profile in profiles
+}
+
+if (
+    "active_profile_id" not in st.session_state
+    or st.session_state["active_profile_id"]
+    not in profile_options.values()
+):
+    st.session_state["active_profile_id"] = profiles[0]["id"]
+
+active_profile_name = next(
+    profile["display_name"]
+    for profile in profiles
+    if profile["id"] == st.session_state["active_profile_id"]
+)
+
+selected_profile_name = st.selectbox(
+    "👤 Aktywny profil",
+    options=list(profile_options.keys()),
+    index=list(profile_options.keys()).index(active_profile_name),
+)
+
+st.session_state["active_profile_id"] = profile_options[
+    selected_profile_name
+]
+
+active_profile_id = st.session_state["active_profile_id"]
+
+st.divider()
+
+with st.expander("➕ Utwórz nowy profil"):
+    new_profile_name = st.text_input(
+        "Nazwa nowego profilu",
+        max_chars=50,
+        key="new_profile_name",
+    )
+
+    if st.button("Utwórz profil"):
+        try:
+            new_profile_id = create_profile(new_profile_name)
+
+            st.session_state["active_profile_id"] = new_profile_id
+
+            st.success(
+                f"Profil „{new_profile_name.strip()}” został utworzony."
+            )
+
+            st.rerun()
+
+        except ValueError as error:
+            st.error(str(error))
+
+st.divider()
+
+if "openai_api_key" not in st.session_state:
+
+    st.subheader("🔐 Logowanie do OpenAI")
+
+    st.write(
+        "Wprowadź swój klucz OpenAI API. "
+        "Klucz będzie przechowywany wyłącznie w bieżącej sesji "
+        "i nie zostanie zapisany w bazie danych."
+    )
+
+    with st.form("api_login_form"):
+        api_key_input = st.text_input(
+            "Twój klucz OpenAI API",
+            type="password",
+            placeholder="sk-...",
+        )
+
+        login_submitted = st.form_submit_button(
+            "Zaloguj się"
+        )
+
+    if login_submitted:
+
+        if not api_key_input.strip():
+            st.error("Wprowadź klucz API.")
+
+        else:
+            try:
+                client = OpenAI(
+                    api_key=api_key_input.strip(),
+                    timeout=30.0,
+                    max_retries=2,
+                )
+
+                client.models.list()
+
+                st.session_state["openai_api_key"] = (
+                    api_key_input.strip()
+                )
+
+                st.success(
+                    "Połączenie z OpenAI zostało zweryfikowane."
+                )
+
+                st.rerun()
+
+            except AuthenticationError:
+                st.error(
+                    "Klucz API jest nieprawidłowy. "
+                    "Sprawdź go i spróbuj ponownie."
+                )
+
+            except Exception:
+                st.error(
+                    "Nie udało się połączyć z OpenAI. "
+                    "Sprawdź połączenie internetowe i uprawnienia klucza."
+                )
+
+    st.stop()
+
+else:
+    if st.button("Wyloguj się"):
+        st.session_state.pop("openai_api_key", None)
+        st.rerun()
 
 st.title("🌍 Lingua AI")
 st.subheader("Twój osobisty asystent nauki języków obcych")
@@ -423,6 +565,7 @@ mode = st.radio(
         "Trening konwersacji",
         "Trening gramatyki",
         "Moje postępy",
+        "Cele i wyzwania",
     ],
     horizontal=False,
 )
@@ -534,6 +677,7 @@ if mode == "Trening gramatyki":
                             level=level,
                             topic=topic,
                             exercise_type=selected_exercise_type,
+                            profile_id=active_profile_id,
                             count=grammar_count,
                         )
 
@@ -709,9 +853,10 @@ if mode == "Trening gramatyki":
                 from datetime import datetime, timezone
 
                 completed_at = datetime.now(timezone.utc).isoformat()
-
+                
                 save_learning_activity(
                     activity_type="grammar_training",
+                    profile_id=active_profile_id,
                     language=st.session_state["grammar_language"],
                     level=st.session_state["grammar_level"],
                     topic=st.session_state["grammar_topic"],
@@ -787,7 +932,10 @@ elif mode == "Moje postępy":
     st.divider()
     st.header("📊 Moje postępy")
 
-    statistics = get_learning_statistics(selected_language)
+    statistics = get_learning_statistics(
+        active_profile_id,
+        selected_language,
+    )
 
     col1, col2, col3 = st.columns(3)
 
@@ -813,7 +961,10 @@ elif mode == "Moje postępy":
 
     st.subheader("📈 Postępy w czasie")
 
-    progress = get_learning_progress(selected_language)
+    progress = get_learning_progress(
+        active_profile_id,
+        selected_language,
+    )
 
     if progress:
         
@@ -889,7 +1040,8 @@ elif mode == "Moje postępy":
     st.subheader("📚 Statystyki według rodzaju treningu")
 
     type_statistics = get_learning_statistics_by_type(
-        selected_language
+        active_profile_id,
+        selected_language,
     )
 
     activity_names = {
@@ -936,6 +1088,269 @@ elif mode == "Moje postępy":
             st.divider()
     else:
         st.info("Nie masz jeszcze zapisanych treningów.")
+
+        st.divider()
+
+        st.subheader("📜 Historia treningów")
+
+        learning_history = get_learning_history(
+            active_profile_id,
+            limit=20,
+        )
+
+        activity_names = {
+            "vocabulary_quiz": "Trening słownictwa",
+            "grammar_training": "Trening gramatyki",
+            "conversation": "Trening konwersacji",
+        }
+
+        if learning_history:
+
+            for item in learning_history:
+
+                activity_name = activity_names.get(
+                    item["activity_type"],
+                    item["activity_type"],
+                )
+
+                completed_at = item.get("completed_at")
+
+                if completed_at:
+                    try:
+                        formatted_date = datetime.fromisoformat(
+                            completed_at
+                        ).strftime("%d.%m.%Y %H:%M")
+                    except (ValueError, TypeError):
+                        formatted_date = completed_at
+                else:
+                    formatted_date = "Brak daty"
+
+                score = item.get("score_percentage")
+
+                if score is not None:
+                    score_text = f"{score:.1f}%"
+                else:
+                    score_text = "Bez punktacji"
+
+                with st.expander(
+                    f"{activity_name} — {formatted_date}"
+                ):
+
+                    st.write(
+                        f"**Język:** {item.get('language', '—')}"
+                    )
+
+                    st.write(
+                        f"**Poziom:** {item.get('level') or '—'}"
+                    )
+
+                    if item.get("topic"):
+                        st.write(
+                            f"**Temat:** {item['topic']}"
+                        )
+
+                    if item.get("scenario"):
+                        st.write(
+                            f"**Scenka:** {item['scenario']}"
+                        )
+
+                    col1, col2 = st.columns(2)
+
+                    with col1:
+                        st.metric(
+                            "Poprawne odpowiedzi",
+                            f"{item.get('correct_count') or 0}/"
+                            f"{item.get('total_count') or 0}",
+                        )
+
+                    with col2:
+                        st.metric(
+                            "Wynik",
+                            score_text,
+                        )
+
+        else:
+            st.info("Nie masz jeszcze zapisanej historii treningów.")
+
+            st.divider()
+
+            st.subheader("⭐ Moje trudne słówka")
+
+            difficult_words = get_difficult_words(
+                active_profile_id
+            )
+
+            if difficult_words:
+
+                difficult_languages = sorted({
+                    item["language"]
+                    for item in difficult_words
+                })
+
+                selected_difficult_language = st.selectbox(
+                    "Filtruj według języka:",
+                    ["Wszystkie"] + difficult_languages,
+                    key="difficult_words_language_filter",
+                )
+
+                if selected_difficult_language != "Wszystkie":
+                    displayed_words = [
+                        item
+                        for item in difficult_words
+                        if item["language"] == selected_difficult_language
+                    ]
+                else:
+                    displayed_words = difficult_words
+
+                for item in displayed_words:
+
+                    last_error = item.get("last_error_at")
+
+                    if last_error:
+                        try:
+                            formatted_error_date = datetime.fromisoformat(
+                                last_error
+                            ).strftime("%d.%m.%Y %H:%M")
+                        except (ValueError, TypeError):
+                            formatted_error_date = last_error
+                    else:
+                        formatted_error_date = "Brak daty"
+
+                    with st.expander(
+                        f"📖 {item['word']} — {item['error_count']} błędów"
+                    ):
+
+                        st.write(
+                            f"**Język:** {item['language']}"
+                        )
+
+                        st.write(
+                            f"**Liczba błędów:** {item['error_count']}"
+                        )
+
+                        st.write(
+                            f"**Ostatni błąd:** {formatted_error_date}"
+                        )
+
+            else:
+                st.info(
+                    "Nie masz jeszcze zapisanych trudnych słówek. "
+                    "Pojawią się tutaj podczas treningów."
+                )
+
+    
+elif mode == "Cele i wyzwania":
+    st.divider()
+    st.header("🎯 Moje cele nauki")
+
+    goals = get_learning_goals(active_profile_id)
+
+    st.write("Ustal swoje dzienne cele nauki.")
+
+    with st.form("learning_goals_form"):
+        daily_minutes = st.number_input(
+            "Cel dzienny — liczba minut nauki",
+            min_value=1,
+            max_value=600,
+            value=goals["daily_minutes"],
+            step=5,
+        )
+
+        daily_trainings = st.number_input(
+            "Cel dzienny — liczba treningów",
+            min_value=1,
+            max_value=20,
+            value=goals["daily_trainings"],
+            step=1,
+        )
+
+        goals_submitted = st.form_submit_button(
+            "Zapisz cele"
+        )
+
+    if goals_submitted:
+        try:
+            save_learning_goals(
+                active_profile_id,
+                int(daily_minutes),
+                int(daily_trainings),
+            )
+
+            st.success("Twoje cele zostały zapisane.")
+            st.rerun()
+
+        except ValueError as error:
+            st.error(str(error))
+
+    st.divider()
+
+    st.subheader("📊 Dzisiejszy postęp")
+
+    daily_progress = get_daily_learning_progress(
+        active_profile_id
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        st.metric(
+            "Czas nauki",
+            f'{daily_progress["total_minutes"]} min',
+            f'Cel: {daily_progress["minutes_goal"]} min',
+        )
+
+    with col2:
+        st.metric(
+            "Ukończone treningi",
+            daily_progress["total_trainings"],
+            f'Cel: {daily_progress["trainings_goal"]}',
+        )
+
+    with col3:
+        st.metric(
+            "Seria nauki",
+            f'{daily_progress["streak"]} dni',
+        )
+
+    st.write("Realizacja dziennego celu")
+
+    st.progress(
+        daily_progress["overall_progress"] / 100
+    )
+
+    st.caption(
+        f'Wykonanie celu: {daily_progress["overall_progress"]}%'
+    )
+
+    st.divider()
+
+    st.subheader("🌟 Codzienne wyzwanie")
+
+    challenge = get_or_create_daily_challenge(
+        active_profile_id,
+        selected_language,
+    )
+
+    st.write(f'**Język:** {selected_language}')
+    st.info(challenge["challenge_text"])
+
+    if challenge["completed"]:
+        st.success("Gratulacje! Dzisiejsze wyzwanie jest ukończone.")
+
+    else:
+        if st.button(
+            "Oznacz wyzwanie jako ukończone",
+            key="complete_daily_challenge",
+        ):
+            complete_daily_challenge(
+                active_profile_id,
+                challenge["challenge_date"],
+            )
+
+            st.success("Wyzwanie zostało ukończone!")
+            st.rerun()
+
+
 
 
 # ============================================================
@@ -1011,6 +1426,7 @@ elif mode == "Trening konwersacji":
                         target_language=target_language,
                         scenario=selected_scenario,
                         level=selected_level,
+                        profile_id=active_profile_id,
                         corrections_enabled=corrections_enabled,
                     )
 
@@ -1074,6 +1490,7 @@ elif mode == "Trening konwersacji":
 
                 save_learning_activity(
                     activity_type="conversation",
+                    profile_id=active_profile_id,
                     language=st.session_state.get("conversation_language"),
                     level=st.session_state.get("conversation_level"),
                     scenario=st.session_state.get("conversation_scenario"),
@@ -1163,6 +1580,7 @@ elif mode == "Trening konwersacji":
                         scenario=active_scenario,
                         conversation_history=st.session_state["conversation_history"],
                         level=active_level,
+                        profile_id=active_profile_id,
                     )
                 st.session_state["conversation_hint"] = hint
 
@@ -1203,6 +1621,7 @@ elif mode == "Trening konwersacji":
                             target_language=active_language,
                             scenario=active_scenario,
                             level=active_level,
+                            profile_id=active_profile_id,
                             corrections_enabled=active_corrections,
                         )
 
@@ -1314,6 +1733,7 @@ elif mode == "Trening słownictwa":
                         words = generate_vocabulary_set(
                             topic=selected_topic,
                             target_language=target_language,
+                            profile_id=active_profile_id,
                             count=word_count,
                         )
 
@@ -1607,6 +2027,7 @@ elif mode == "Trening słownictwa":
 
                     save_learning_activity(
                         activity_type="vocabulary_quiz",
+                        profile_id=active_profile_id,
                         language=language,
                         started_at=started_at,
                         completed_at=completed_at,
@@ -1623,7 +2044,11 @@ elif mode == "Trening słownictwa":
                     )
 
                     for item in wrong_words:
-                        save_difficult_word(language, item["word"])
+                        save_difficult_word(
+                            active_profile_id,
+                            language,
+                            item["word"],
+                        )
 
                     st.session_state["vocabulary_history_saved"] = True
 
@@ -1763,27 +2188,31 @@ else:
                 if mode == "Tłumaczenie":
                     result = translate_text(
                         cleaned_text,
-                        target_language,
+                        profile_id=active_profile_id,
+                        target_language=target_language,
                     )
 
                 elif mode == "Korekta tekstu":
                     result = correct_text(
                         cleaned_text,
-                        target_language,
+                        profile_id=active_profile_id,
+                        target_language=target_language,
                     )
 
                 elif mode == "Naturalizacja tekstu":
                     result = naturalize_text(
                         cleaned_text,
-                        target_language,
-                        selected_style,
+                        profile_id=active_profile_id,
+                        target_language=target_language,
+                        style=selected_style,
                     )
 
                 elif mode == "Wyjaśnienie słownictwa i gramatyki":
                     result = explain_language(
                         cleaned_text,
-                        target_language,
-                        selected_explanation_type,
+                        profile_id=active_profile_id,
+                        target_language=target_language,
+                        explanation_type=selected_explanation_type,
                     )
 
                 else:

@@ -348,6 +348,7 @@ def generate_grammar_exercises(
     level,
     topic,
     exercise_type,
+    profile_id: int,
     count=5,
 ):
     """Generuje nowe ćwiczenia gramatyczne przez AI."""
@@ -432,6 +433,7 @@ Każde ćwiczenie musi mieć jedną jednoznaczną odpowiedź.
                 "content": user_prompt,
             },
         ],
+        profile_id=profile_id,
         temperature=0.4,
     )
 
