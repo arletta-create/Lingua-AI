@@ -2,13 +2,13 @@
 import sqlite3
 from datetime import datetime, timezone
 
-from services.history import DATABASE_PATH
+from services.history import get_connection
 
 
 def initialize_profiles_database():
     """Tworzy tabelę profili, jeśli jeszcze nie istnieje."""
 
-    with sqlite3.connect(DATABASE_PATH) as connection:
+    with get_connection() as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS user_profiles (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,7 +41,7 @@ def create_profile(display_name):
     timestamp = datetime.now(timezone.utc).isoformat()
 
     try:
-        with sqlite3.connect(DATABASE_PATH) as connection:
+        with get_connection() as connection:
             cursor = connection.execute("""
                 INSERT INTO user_profiles (
                     display_name,
@@ -65,9 +65,7 @@ def get_profiles():
 
     initialize_profiles_database()
 
-    with sqlite3.connect(DATABASE_PATH) as connection:
-        connection.row_factory = sqlite3.Row
-
+    with get_connection() as connection:
         rows = connection.execute("""
             SELECT id, display_name, created_at, updated_at
             FROM user_profiles
@@ -82,9 +80,7 @@ def get_profile(profile_id):
 
     initialize_profiles_database()
 
-    with sqlite3.connect(DATABASE_PATH) as connection:
-        connection.row_factory = sqlite3.Row
-
+    with get_connection() as connection:
         row = connection.execute("""
             SELECT id, display_name, created_at, updated_at
             FROM user_profiles
@@ -92,3 +88,4 @@ def get_profile(profile_id):
         """, (profile_id,)).fetchone()
 
         return dict(row) if row else None
+
